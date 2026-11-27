@@ -9,32 +9,30 @@
 // firmware meant, then scaled by the luminance byte the same row carried --
 // the global brightness, which dims everything without moving the duty.
 #include "badge_view.h"
-
-#include <math.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
-
 #include "badge_layout.h"
 #include "hh_symbols.h"
 #include "pax_fonts.h"
 #include "pax_text.h"
 
-#define COL_BG 0xFF07090Bu
-#define COL_PANEL 0xFF111419u
+#define COL_BG         0xFF07090Bu
+#define COL_PANEL      0xFF111419u
 #define COL_PANEL_EDGE 0xFF232830u
-#define COL_OUTLINE 0xFF3C4552u  // one pixel wide, so a step brighter than the panel edge
-#define COL_OFF 0xFF191D23u  // a cell the scan is not lighting, so the shape reads
-#define COL_TEXT 0xFFC4CED8u
-#define COL_DIM 0xFF737F8Cu
-#define COL_ACCENT 0xFFFFB340u
-#define COL_BTN 0xFF3A4350u
-#define COL_BTN_ON 0xFFFFFFFFu
+#define COL_OUTLINE    0xFF3C4552u  // one pixel wide, so a step brighter than the panel edge
+#define COL_OFF        0xFF191D23u  // a cell the scan is not lighting, so the shape reads
+#define COL_TEXT       0xFFC4CED8u
+#define COL_DIM        0xFF737F8Cu
+#define COL_ACCENT     0xFFFFB340u
+#define COL_BTN        0xFF3A4350u
+#define COL_BTN_ON     0xFFFFFFFFu
 
 // An RGB LED's three slots share one place, so the panel draws it once, in the
 // colour its three duties make. Built from hh_rgb_slots on the first frame.
 static uint8_t s_rgb_slot[HH_SLOTS];  // slot -> RGB index + 1; 0: a mono LED
-static bool s_classified;
+static bool    s_classified;
 
 static void classify(void) {
     if (s_classified) return;
@@ -47,15 +45,15 @@ static void classify(void) {
 
 // The board, in 1/100 mm about the grid's centre, to pixels.
 typedef struct {
-    float scale;  // pixels per 1/100 mm
+    float scale;   // pixels per 1/100 mm
     float cx, cy;  // where the grid's centre lands
 } view_t;
 
 static view_t plan(int width, int height, int panel_w) {
-    float board_w = (float)(HH_BOARD_MAX_X - HH_BOARD_MIN_X);
-    float board_h = (float)(HH_BOARD_MAX_Y - HH_BOARD_MIN_Y);
-    float area_w = (float)(width - panel_w);
-    const float margin = 6.0f;
+    float       board_w = (float)(HH_BOARD_MAX_X - HH_BOARD_MIN_X);
+    float       board_h = (float)(HH_BOARD_MAX_Y - HH_BOARD_MIN_Y);
+    float       area_w  = (float)(width - panel_w);
+    const float margin  = 6.0f;
 
     view_t v;
     v.scale = fminf((area_w - 2 * margin) / board_w, ((float)height - 2 * margin) / board_h);
@@ -74,7 +72,7 @@ static view_t plan(int width, int height, int panel_w) {
 // byte in the DMA word inverts to b = 4 * luminance (0xFF: 255).
 // duty -> value: the firmware applied layout_gamma on the way out.
 static unsigned cell_value(const ch643_screen* sc, unsigned row, unsigned col) {
-    unsigned lum = sc->luminance[row];
+    unsigned lum        = sc->luminance[row];
     unsigned brightness = lum >= 64u ? 255u : lum * 4u;
     if (brightness > 255u) brightness = 255u;
     unsigned value = (hh_inv_gamma[sc->duty[row][col]] * (unsigned)hh_gain_q8[brightness]) >> 8;
@@ -99,7 +97,7 @@ static void draw_led(pax_buf_t* fb, float x, float y, pax_col_t color, unsigned 
 }
 
 static void draw_board(pax_buf_t* fb, const view_t* v, const ch643_screen* sc) {
-    const float lit = v->scale * 55.0f;    // a 1 mm LED, more or less
+    const float lit = v->scale * 55.0f;  // a 1 mm LED, more or less
     const float off = fmaxf(1.0f, v->scale * 22.0f);
 
     for (unsigned i = 0; i < HH_OUTLINE_POINTS; i++) {
@@ -113,8 +111,8 @@ static void draw_board(pax_buf_t* fb, const view_t* v, const ch643_screen* sc) {
     }
 
     for (unsigned slot = 0; slot < HH_SLOTS; slot++) {
-        float x = v->cx + hh_xy[slot * 2] * v->scale;
-        float y = v->cy + hh_xy[slot * 2 + 1] * v->scale;
+        float    x   = v->cx + hh_xy[slot * 2] * v->scale;
+        float    y   = v->cy + hh_xy[slot * 2 + 1] * v->scale;
         unsigned rgb = s_rgb_slot[slot];
 
         if (rgb) {
@@ -145,12 +143,12 @@ static void draw_board(pax_buf_t* fb, const view_t* v, const ch643_screen* sc) {
 // the firmware's letters (apps/hhapp.h), which is what the panel's legend uses.
 static void draw_buttons(pax_buf_t* fb, const view_t* v, unsigned pressed) {
     static const char name[4] = {'A', 'C', 'B', 'D'};
-    const float r = fmaxf(3.0f, v->scale * 190.0f);
+    const float       r       = fmaxf(3.0f, v->scale * 190.0f);
 
     for (unsigned i = 0; i < HH_BUTTONS; i++) {
-        float x = v->cx + hh_button_xy[i * 2] * v->scale;
-        float y = v->cy + hh_button_xy[i * 2 + 1] * v->scale;
-        bool down = (pressed >> i) & 1u;
+        float x    = v->cx + hh_button_xy[i * 2] * v->scale;
+        float y    = v->cy + hh_button_xy[i * 2 + 1] * v->scale;
+        bool  down = (pressed >> i) & 1u;
 
         pax_draw_circle(fb, down ? COL_BTN_ON : COL_BTN, x, y, r);
         pax_outline_circle(fb, down ? COL_ACCENT : COL_PANEL_EDGE, x, y, r + 1.0f);
@@ -161,11 +159,16 @@ static void draw_buttons(pax_buf_t* fb, const view_t* v, unsigned pressed) {
 
 static const char* mode_name(unsigned mode) {
     switch (mode) {
-        case HH_APP_MODE_CUSTOM: return "custom";
-        case HH_APP_MODE_FLASH_PATTERN: return "pattern";
-        case HH_APP_MODE_APP: return "app";
-        case HH_APP_MODE_NAMETAG: return "name tag";
-        default: return "starting";
+        case HH_APP_MODE_CUSTOM:
+            return "custom";
+        case HH_APP_MODE_FLASH_PATTERN:
+            return "pattern";
+        case HH_APP_MODE_APP:
+            return "app";
+        case HH_APP_MODE_NAMETAG:
+            return "name tag";
+        default:
+            return "starting";
     }
 }
 
@@ -174,8 +177,8 @@ static void draw_panel(pax_buf_t* fb, int x, int w, const badge_status* st, unsi
     pax_draw_round_rect(fb, COL_PANEL, (float)x + 4, 4, (float)(w - 8), (float)(h - 8), 6);
     pax_outline_round_rect(fb, COL_PANEL_EDGE, (float)x + 4, 4, (float)(w - 8), (float)(h - 8), 6);
 
-    int tx = x + 16;
-    int y = 20;
+    int       tx = x + 16;
+    int       y  = 20;
     const int dy = 16;
 
     pax_draw_text(fb, COL_ACCENT, pax_font_marker, 20, tx, y, "HackerHotel 2027");
@@ -183,10 +186,10 @@ static void draw_panel(pax_buf_t* fb, int x, int w, const badge_status* st, unsi
     pax_draw_text(fb, COL_DIM, pax_font_sky_mono, 10, tx, y, "CH643Q badge, original ledmatrix.bin");
     y += 22;
 
-    char line[96];
+    char     line[96];
     unsigned mode = badge_app_mode();
     unsigned item = badge_running_item();
-    char name[HH_REC_NAME_LEN + 1];
+    char     name[HH_REC_NAME_LEN + 1];
     badge_name(name, sizeof name);
     if (!name[0]) strcpy(name, "-");
 
@@ -208,7 +211,7 @@ static void draw_panel(pax_buf_t* fb, int x, int w, const badge_status* st, unsi
 
     // Badge time is the core's own: cycles at 48 MHz. Rows per badge second
     // is what the matrix is really being refreshed at.
-    double badge_ms = (double)st->cycles / (BADGE_CYCLES_PER_MS / 1000.0);
+    double badge_ms   = (double)st->cycles / (BADGE_CYCLES_PER_MS / 1000.0);
     double rows_per_s = badge_ms > 0.0 ? (double)st->rows * 1000.0 / badge_ms : 0.0;
     snprintf(line, sizeof line, "rows/s     %.0f", rows_per_s);
     pax_draw_text(fb, COL_TEXT, pax_font_sky_mono, 12, tx, y, line);
@@ -237,13 +240,10 @@ static void draw_panel(pax_buf_t* fb, int x, int w, const badge_status* st, unsi
     y += 24;
 
     pax_draw_text(fb, COL_ACCENT, pax_font_marker, 14, tx, y, "Keys");
-    y += 18;
-    static const char* keys[] = {
-        "Return/Space  A  menu, select",
-        "Up / Left     C  previous",
-        "Down / Right  D  next",
-        "Backspace     B  back, brightness",
-        "F1            quit to launcher",
+    y                         += 18;
+    static const char* keys[]  = {
+        "Return/Space  A  menu, select",     "Up / Left     C  previous",      "Down / Right  D  next",
+        "Backspace     B  back, brightness", "F1            quit to launcher",
     };
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
         pax_draw_text(fb, COL_DIM, pax_font_sky_mono, 11, tx, y, keys[i]);
@@ -259,8 +259,8 @@ static void draw_panel(pax_buf_t* fb, int x, int w, const badge_status* st, unsi
 }
 
 void badge_view_draw(pax_buf_t* fb, const ch643_screen* screen, const badge_status* status, unsigned pressed) {
-    int width = pax_buf_get_width(fb);
-    int height = pax_buf_get_height(fb);
+    int width   = pax_buf_get_width(fb);
+    int height  = pax_buf_get_height(fb);
     int panel_w = width >= 700 ? 300 : (width >= 480 ? 240 : width / 2);
 
     classify();

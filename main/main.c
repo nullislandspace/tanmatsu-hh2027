@@ -14,10 +14,12 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-
+#include "badge.h"
+#include "badge_view.h"
 #include "bsp/device.h"
 #include "bsp/display.h"
 #include "bsp/input.h"
+#include "ch643.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
 #include "esp_lcd_types.h"
@@ -31,10 +33,6 @@
 #include "pax_gfx.h"
 #include "pax_text.h"
 #include "portmacro.h"
-
-#include "badge.h"
-#include "badge_view.h"
-#include "ch643.h"
 
 #ifdef HH_TESTKIT
 #include "debugcon.h"
@@ -52,11 +50,11 @@ static char const TAG[] = "hh2027";
 // instead of running as fast as the interpreter can feed it. A fixed slice,
 // rather than "whatever the last frame really took", is also what stops a
 // stalled frame (an SD write) from making the next one chase lost badge time.
-#define BADGE_FRAME_MS 33u
+#define BADGE_FRAME_MS  33u
 // The badge's store.c and persist.c write into emulated flash. Mirror it to
 // the card often enough that quitting to the launcher does not lose what the
 // badge saved, but not every frame: this is a 64 KB file.
-#define FLASH_SAVE_US 10000000
+#define FLASH_SAVE_US   10000000
 #define FLASH_FILE_NAME "badge.flash"
 
 static size_t                     display_h_res        = 0;
@@ -69,9 +67,9 @@ static QueueHandle_t              input_event_queue    = NULL;
 // ledmatrix.bin, read once off the card. Static rather than malloc'd: the
 // interpreter's own RAM (8 KB), its flash (64 KB) and this are the emulator's
 // whole footprint, and none of it wants to fail at the wrong moment.
-static uint8_t s_image[HH2027_IMAGE_SIZE];
-static char    s_app_dir[128];   // graceloader's install basepath: where its files are
-static unsigned s_pressed;        // bit i: BTN(i+1) held. ch643.c has no getter for this.
+static uint8_t  s_image[HH2027_IMAGE_SIZE];
+static char     s_app_dir[128];  // graceloader's install basepath: where its files are
+static unsigned s_pressed;       // bit i: BTN(i+1) held. ch643.c has no getter for this.
 static int64_t  s_next_flash_save;
 static bool     s_quit;
 
@@ -122,8 +120,8 @@ static bool load_firmware(void) {
     if (fseek(f, 0, SEEK_END) == 0) size = ftell(f);
     if (size < 0 || (unsigned long)size > sizeof s_image) {
         fclose(f);
-        ESP_LOGE(TAG, "%s is %s -- expected at most %u bytes", path,
-                 size < 0 ? "unreadable" : "too large", (unsigned)sizeof s_image);
+        ESP_LOGE(TAG, "%s is %s -- expected at most %u bytes", path, size < 0 ? "unreadable" : "too large",
+                 (unsigned)sizeof s_image);
         return false;
     }
     if (fseek(f, 0, SEEK_SET) != 0) {
@@ -136,8 +134,7 @@ static bool load_firmware(void) {
     fclose(f);
 
     if (got != (size_t)size || !got) {
-        ESP_LOGE(TAG, "%s is %s -- expected %u bytes", path, got ? "short" : "empty",
-                 (unsigned)sizeof s_image);
+        ESP_LOGE(TAG, "%s is %s -- expected %u bytes", path, got ? "short" : "empty", (unsigned)sizeof s_image);
         return false;
     }
     if (got != HH2027_IMAGE_SIZE)
@@ -164,18 +161,27 @@ static int button_for_key(bsp_input_navigation_key_t key) {
     switch (key) {
         case BSP_INPUT_NAVIGATION_KEY_RETURN:
         case BSP_INPUT_NAVIGATION_KEY_SELECT:
-        case BSP_INPUT_NAVIGATION_KEY_SPACE_M: return BTN_A;
+        case BSP_INPUT_NAVIGATION_KEY_SPACE_M:
+            return BTN_A;
         case BSP_INPUT_NAVIGATION_KEY_LEFT:
-        case BSP_INPUT_NAVIGATION_KEY_UP: return BTN_C;
+        case BSP_INPUT_NAVIGATION_KEY_UP:
+            return BTN_C;
         case BSP_INPUT_NAVIGATION_KEY_BACKSPACE:
-        case BSP_INPUT_NAVIGATION_KEY_ESC: return BTN_B;
+        case BSP_INPUT_NAVIGATION_KEY_ESC:
+            return BTN_B;
         case BSP_INPUT_NAVIGATION_KEY_RIGHT:
-        case BSP_INPUT_NAVIGATION_KEY_DOWN: return BTN_D;
-        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_A: return BTN_A;
-        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_X: return BTN_C;
-        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_B: return BTN_B;
-        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_Y: return BTN_D;
-        default: return -1;
+        case BSP_INPUT_NAVIGATION_KEY_DOWN:
+            return BTN_D;
+        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_A:
+            return BTN_A;
+        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_X:
+            return BTN_C;
+        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_B:
+            return BTN_B;
+        case BSP_INPUT_NAVIGATION_KEY_GAMEPAD_Y:
+            return BTN_D;
+        default:
+            return -1;
     }
 }
 
@@ -268,11 +274,21 @@ static bool console_next(char* out, unsigned max) {
 static char const* console_state(void) {
     static char state[24];
     switch (badge_app_mode()) {
-        case HH_APP_MODE_CUSTOM: snprintf(state, sizeof state, "custom"); break;
-        case HH_APP_MODE_FLASH_PATTERN: snprintf(state, sizeof state, "pattern"); break;
-        case HH_APP_MODE_APP: snprintf(state, sizeof state, "app%u", badge_running_item()); break;
-        case HH_APP_MODE_NAMETAG: snprintf(state, sizeof state, "nametag"); break;
-        default: snprintf(state, sizeof state, "boot%u", badge_app_mode()); break;
+        case HH_APP_MODE_CUSTOM:
+            snprintf(state, sizeof state, "custom");
+            break;
+        case HH_APP_MODE_FLASH_PATTERN:
+            snprintf(state, sizeof state, "pattern");
+            break;
+        case HH_APP_MODE_APP:
+            snprintf(state, sizeof state, "app%u", badge_running_item());
+            break;
+        case HH_APP_MODE_NAMETAG:
+            snprintf(state, sizeof state, "nametag");
+            break;
+        default:
+            snprintf(state, sizeof state, "boot%u", badge_app_mode());
+            break;
     }
     return state;
 }
@@ -281,10 +297,10 @@ static char const* console_state(void) {
 // can wait out a marquee or an animation and then take its shot.
 static void console_wait(uint32_t badge_ms) {
     while (badge_ms && !s_quit) {
-        uint32_t slice = badge_ms > BADGE_FRAME_MS ? BADGE_FRAME_MS : badge_ms;
-        badge_ms -= slice;
-        int64_t const t0 = esp_timer_get_time();
-        bool running = badge_run_ms(slice);
+        uint32_t slice         = badge_ms > BADGE_FRAME_MS ? BADGE_FRAME_MS : badge_ms;
+        badge_ms              -= slice;
+        int64_t const t0       = esp_timer_get_time();
+        bool          running  = badge_run_ms(slice);
         badge_pace(esp_timer_get_time() - t0, 0);
         pump_badge_log();
         if (!running) break;  // standby or a fault: waiting will not change that
@@ -295,12 +311,13 @@ static void console_wait(uint32_t badge_ms) {
 
 static void console_status(void) {
     badge_status const* st = badge_get_status();
-    char name[HH_REC_NAME_LEN + 1];
+    char                name[HH_REC_NAME_LEN + 1];
     badge_name(name, sizeof name);
-    report_emitf("STATUS", "{\"mode\":%u,\"state\":\"%s\",\"item\":%u,\"brightness\":%u,\"name\":\"%s\","
-                           "\"cycles\":%llu,\"insns\":%llu,\"rows\":%" PRIu32 ",\"cpi\":%" PRIu32
-                           ",\"resets\":%" PRIu32 ",\"standby\":%d,\"faulted\":%d,"
-                           "\"cause\":%" PRIu32 ",\"pc\":\"%08" PRIx32 "\"}",
+    report_emitf("STATUS",
+                 "{\"mode\":%u,\"state\":\"%s\",\"item\":%u,\"brightness\":%u,\"name\":\"%s\","
+                 "\"cycles\":%llu,\"insns\":%llu,\"rows\":%" PRIu32 ",\"cpi\":%" PRIu32 ",\"resets\":%" PRIu32
+                 ",\"standby\":%d,\"faulted\":%d,"
+                 "\"cause\":%" PRIu32 ",\"pc\":\"%08" PRIx32 "\"}",
                  badge_app_mode(), console_state(), badge_running_item(), badge_brightness(), name,
                  (unsigned long long)st->cycles, (unsigned long long)st->insns, st->rows, st->cpi, st->resets,
                  st->standby ? 1 : 0, st->faulted ? 1 : 0, st->fault_cause, st->fault_pc);
@@ -352,7 +369,7 @@ static void take_shot(char const* name) {
 static bool console_line(char const* line) {
     char verb[32];
     char arg[64];
-    int fields = sscanf(line, "%31s %63[^\n]", verb, arg);
+    int  fields = sscanf(line, "%31s %63[^\n]", verb, arg);
     if (fields < 1) return true;
 
     if (strcmp(verb, "EXIT") == 0 || strcmp(verb, "BADGELINK") == 0) {
@@ -466,7 +483,7 @@ void app_main(void) {
     // stays raw and the orientation carries the turn: drawing then happens in
     // an 800x480 space, which is what badge_view.c lays out against.
     bsp_display_rotation_t display_rotation = bsp_display_get_default_rotation();
-    pax_orientation_t orientation = PAX_O_UPRIGHT;
+    pax_orientation_t      orientation      = PAX_O_UPRIGHT;
     switch (display_rotation) {
         case BSP_DISPLAY_ROTATION_90:
             orientation = PAX_O_ROT_CCW;
@@ -491,8 +508,8 @@ void app_main(void) {
 
 #ifdef HH_TESTKIT
     static debugcon_identity_t const identity = {
-        .app = "at.cavac.hh2027emu",
-        .state = console_state,
+        .app     = "at.cavac.hh2027emu",
+        .state   = console_state,
         .handles = console_handles,
     };
     debugcon_start(&identity);
@@ -544,8 +561,8 @@ void app_main(void) {
 #endif
         if (s_quit) break;
 
-        int64_t const t0 = esp_timer_get_time();
-        bool running = badge_run_ms(BADGE_FRAME_MS);
+        int64_t const t0      = esp_timer_get_time();
+        bool          running = badge_run_ms(BADGE_FRAME_MS);
         badge_pace(esp_timer_get_time() - t0, 0);
         pump_badge_log();
 

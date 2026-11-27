@@ -16,36 +16,36 @@
 
 // --- addresses (ch32fun/ch32fun/ch32x03xhw.h) -------------------------------
 
-#define TIM2_BASE 0x40000000u
-#define PWR_BASE 0x40007000u
-#define AFIO_BASE 0x40010000u
-#define EXTI_BASE 0x40010400u
-#define GPIOA_BASE 0x40010800u
-#define GPIOB_BASE 0x40010C00u
-#define GPIOC_BASE 0x40011000u
-#define GPIOD_BASE 0x40011400u
-#define DMA1_BASE 0x40020000u
-#define RCC_BASE 0x40021000u
-#define FPEC_BASE 0x40022000u
-#define USBFS_BASE 0x40023400u
-#define LEDPWM_BASE 0x40026800u
-#define PFIC_BASE 0xE000E000u
+#define TIM2_BASE    0x40000000u
+#define PWR_BASE     0x40007000u
+#define AFIO_BASE    0x40010000u
+#define EXTI_BASE    0x40010400u
+#define GPIOA_BASE   0x40010800u
+#define GPIOB_BASE   0x40010C00u
+#define GPIOC_BASE   0x40011000u
+#define GPIOD_BASE   0x40011400u
+#define DMA1_BASE    0x40020000u
+#define RCC_BASE     0x40021000u
+#define FPEC_BASE    0x40022000u
+#define USBFS_BASE   0x40023400u
+#define LEDPWM_BASE  0x40026800u
+#define PFIC_BASE    0xE000E000u
 #define SYSTICK_BASE 0xE000F000u
 #define DMDATA0_ADDR 0xE0000380u
 
-#define FLASH_STATR_BSY 0x01u
-#define FLASH_STATR_EOP 0x20u
+#define FLASH_STATR_BSY      0x01u
+#define FLASH_STATR_EOP      0x20u
 #define FLASH_STATR_WRPRTERR 0x10u
-#define FLASH_CTLR_STRT 0x40u
-#define FLASH_CTLR_LOCK 0x80u
-#define FLASH_CTLR_FLOCK 0x8000u
-#define FLASH_CTLR_FTPG 0x10000u
-#define FLASH_CTLR_FTER 0x20000u
-#define FLASH_CTLR_BUFRST 0x80000u
-#define FLASH_CTLR_BUFLOAD 0x40000u
-#define FLASH_KEY1 0x45670123u
-#define FLASH_KEY2 0xCDEF89ABu
-#define FLASH_PAGE_SIZE 256u
+#define FLASH_CTLR_STRT      0x40u
+#define FLASH_CTLR_LOCK      0x80u
+#define FLASH_CTLR_FLOCK     0x8000u
+#define FLASH_CTLR_FTPG      0x10000u
+#define FLASH_CTLR_FTER      0x20000u
+#define FLASH_CTLR_BUFRST    0x80000u
+#define FLASH_CTLR_BUFLOAD   0x40000u
+#define FLASH_KEY1           0x45670123u
+#define FLASH_KEY2           0xCDEF89ABu
+#define FLASH_PAGE_SIZE      256u
 
 // TIM2, as infrared.c uses it
 #define TIM_CEN 0x0001u
@@ -54,7 +54,7 @@
 
 // PFIC->SCTLR
 #define PFIC_SLEEPDEEP 2u
-#define PFIC_SYSRST 31u
+#define PFIC_SYSRST    31u
 
 // mstatus.MIE, the master interrupt enable the PFIC checks before vectoring.
 #define HH_MSTATUS_MIE 8u
@@ -63,8 +63,8 @@
 // (LED_CYCLE_CFG = CLK_FREQ(1) | INTEN_CYC(2)); a frame is 16 rows. Only
 // smoothness depends on this number, the main loop paces itself with Delay_Ms.
 #define LEDPWM_ROW_CYCLES 16384u
-#define LEDPWM_DMA_WORDS (LED_MATRIX_COLS / 3)
-#define LEDPWM_SWITCH_OE 16  // LEDPWM_SWITCH's pwm_oe bit
+#define LEDPWM_DMA_WORDS  (LED_MATRIX_COLS / 3)
+#define LEDPWM_SWITCH_OE  16  // LEDPWM_SWITCH's pwm_oe bit
 
 // --- the machine ------------------------------------------------------------
 
@@ -76,7 +76,7 @@ typedef struct {
 
 typedef struct {
     uint8_t reg[0x1C];
-    bool scanning;
+    bool    scanning;
 } ledpwm_t;
 
 // Every write to the LEDPWM window, newest last, with the guest PC that did
@@ -85,21 +85,21 @@ typedef struct {
 #define LEDPWM_LOG 32
 typedef struct {
     ch643_reg_write at[LEDPWM_LOG];
-    unsigned seen;
-    unsigned next;  // where the next entry goes
+    unsigned        seen;
+    unsigned        next;  // where the next entry goes
 } ledpwm_log_t;
 
 typedef struct {
     uint32_t actlr, statr, ctlr, addr, obr, wpr, keyr, modekeyr, boot_modekeyr;
     uint32_t obkeyr;
-    bool unlocked;
+    bool     unlocked;
 } fpec_t;
 
 typedef struct {
     uint32_t ienr[8], ipr[8];
     uint32_t sctlr, cfgr, ithresdr, gisr;
     uint32_t vtfaddr[4];
-    uint8_t vprior[256];
+    uint8_t  vprior[256];
 } pfic_t;
 
 typedef struct {
@@ -111,9 +111,9 @@ typedef struct {
 } dma7_t;
 
 typedef struct {
-    uint8_t reg[0x64];
+    uint8_t  reg[0x64];
     uint64_t next_cycle;
-    bool running;  // CEN set and the update interrupt enabled: irq_poll counts periods
+    bool     running;  // CEN set and the update interrupt enabled: irq_poll counts periods
 } tim2_t;
 
 typedef struct {
@@ -132,33 +132,37 @@ typedef struct {
 static struct {
     uint8_t flash[CH643_FLASH_SIZE];
     uint8_t ram[CH643_RAM_SIZE];
-    rv32_t cpu;
+    rv32_t  cpu;
 
-    gpio_t gpio[4];  // A, B, C, D
-    ledpwm_t ledpwm;
+    gpio_t       gpio[4];  // A, B, C, D
+    ledpwm_t     ledpwm;
     ledpwm_log_t ledpwm_writes;
-    fpec_t fpec;
-    pfic_t pfic;
-    exti_t exti;
-    dma7_t dma7;
-    tim2_t tim2;
-    systick_t systick;
-    stray_t stray;
+    fpec_t       fpec;
+    pfic_t       pfic;
+    exti_t       exti;
+    dma7_t       dma7;
+    tim2_t       tim2;
+    systick_t    systick;
+    stray_t      stray;
 
-    uint8_t regfile[0x1100];
+    uint8_t      regfile[0x1100];
     ch643_screen screen;
-    uint64_t next_row_cycle;
+    uint64_t     next_row_cycle;
 
     uint8_t buttons;  // bit i = BTN(i+1) held down
-    bool needs_reset;
+    bool    needs_reset;
 
-    char debug[512];
+    char     debug[512];
     unsigned debug_len;
     uint32_t dmdata1;
 } m;
 
 // The peripheral regions nobody models, as plain storage.
-static const struct { uint32_t base; uint16_t size; uint16_t off; } s_regfile[] = {
+static const struct {
+    uint32_t base;
+    uint16_t size;
+    uint16_t off;
+} s_regfile[] = {
     {0x40000400, 0x400, 0x0000},  // TIM3
     {0x40007000, 0x40, 0x0400},   // PWR
     {0x40010000, 0x40, 0x0440},   // AFIO
@@ -176,8 +180,7 @@ static const struct { uint32_t base; uint16_t size; uint16_t off; } s_regfile[] 
 // --- little helpers ---------------------------------------------------------
 
 static uint8_t* ram_at(uint32_t addr, unsigned len) {
-    if (addr >= 0x20000000u && addr - 0x20000000u + len <= CH643_RAM_SIZE)
-        return m.ram + (addr - 0x20000000u);
+    if (addr >= 0x20000000u && addr - 0x20000000u + len <= CH643_RAM_SIZE) return m.ram + (addr - 0x20000000u);
     return 0;
 }
 
@@ -216,7 +219,7 @@ static unsigned gpio_mode(const gpio_t* g, unsigned pin) {
 static uint32_t gpio_indr(const gpio_t* g) {
     uint32_t v = 0;
     for (unsigned pin = 0; pin < 24; pin++) {
-        uint32_t bit = 1u << pin;
+        uint32_t bit  = 1u << pin;
         unsigned mode = gpio_mode(g, pin);
         if (mode & 3u) {
             if (g->outdr & bit) v |= bit;
@@ -229,14 +232,26 @@ static uint32_t gpio_indr(const gpio_t* g) {
 
 static uint32_t gpio_read(unsigned port, uint32_t off, unsigned size) {
     const gpio_t* g = &m.gpio[port];
-    uint32_t word;
+    uint32_t      word;
     switch (off & ~3u) {
-        case 0x00: word = g->cfglr; break;
-        case 0x04: word = g->cfghr; break;
-        case 0x08: word = gpio_indr(g); break;
-        case 0x0c: word = g->outdr; break;
-        case 0x1c: word = g->cfgxr; break;
-        default: word = 0; break;  // BSHR/BCR/LCKR/BSXR are write-only
+        case 0x00:
+            word = g->cfglr;
+            break;
+        case 0x04:
+            word = g->cfghr;
+            break;
+        case 0x08:
+            word = gpio_indr(g);
+            break;
+        case 0x0c:
+            word = g->outdr;
+            break;
+        case 0x1c:
+            word = g->cfgxr;
+            break;
+        default:
+            word = 0;
+            break;  // BSHR/BCR/LCKR/BSXR are write-only
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
@@ -246,20 +261,35 @@ static void gpio_write(unsigned port, uint32_t off, unsigned size, uint32_t valu
     if (size != 4) {  // the firmware only ever writes these whole
         uint32_t* field = 0;
         switch (off) {
-            case 0x00: field = &g->cfglr; break;
-            case 0x04: field = &g->cfghr; break;
-            case 0x0c: field = &g->outdr; break;
-            case 0x1c: field = &g->cfgxr; break;
-            default: return;
+            case 0x00:
+                field = &g->cfglr;
+                break;
+            case 0x04:
+                field = &g->cfghr;
+                break;
+            case 0x0c:
+                field = &g->outdr;
+                break;
+            case 0x1c:
+                field = &g->cfgxr;
+                break;
+            default:
+                return;
         }
         uint32_t shift = (off & 3u) * 8;
-        *field = (*field & ~(mask_for(size) << shift)) | ((value & mask_for(size)) << shift);
+        *field         = (*field & ~(mask_for(size) << shift)) | ((value & mask_for(size)) << shift);
         return;
     }
     switch (off) {
-        case 0x00: g->cfglr = value; break;
-        case 0x04: g->cfghr = value; break;
-        case 0x0c: g->outdr = value; break;
+        case 0x00:
+            g->cfglr = value;
+            break;
+        case 0x04:
+            g->cfghr = value;
+            break;
+        case 0x0c:
+            g->outdr = value;
+            break;
         case 0x10:  // BSHR: set the low 16 pins, clear the high 16
         case 0x20:  // BSXR: the same for pins 16..23
             g->outdr |= value & 0xFFFFu;
@@ -269,8 +299,11 @@ static void gpio_write(unsigned port, uint32_t off, unsigned size, uint32_t valu
             g->outdr &= ~(value & 0xFFFFu);
             g->outdr |= value >> 16;
             break;
-        case 0x1c: g->cfgxr = value; break;
-        default: break;
+        case 0x1c:
+            g->cfgxr = value;
+            break;
+        default:
+            break;
     }
 }
 
@@ -282,13 +315,13 @@ static void ledpwm_capture(unsigned row) {
     uint32_t addr = (uint32_t)m.ledpwm.reg[0x18] | ((uint32_t)m.ledpwm.reg[0x19] << 8);
     if (addr < CH643_RAM_SIZE) addr += 0x20000000u;  // the firmware stores (uint16_t)(uintptr_t)buf
     for (unsigned g = 0; g < LEDPWM_DMA_WORDS; g++) {
-        uint32_t word = ram_read32(addr + g * 4);
+        uint32_t word              = ram_read32(addr + g * 4);
         // docs/LEDPWM_MATRIX.md: word g holds luminance, then the duty of
         // PA[g], PA[g+8] and PA[g+16] -- and a column *is* a PA pin.
-        m.screen.duty[row][g] = (uint8_t)(word >> 8);
-        m.screen.duty[row][g + 8] = (uint8_t)(word >> 16);
+        m.screen.duty[row][g]      = (uint8_t)(word >> 8);
+        m.screen.duty[row][g + 8]  = (uint8_t)(word >> 16);
         m.screen.duty[row][g + 16] = (uint8_t)(word >> 24);
-        m.screen.luminance[row] = (uint8_t)word;
+        m.screen.luminance[row]    = (uint8_t)word;
     }
     m.screen.rows_captured++;
 }
@@ -303,16 +336,16 @@ static uint32_t ledpwm_read(uint32_t off, unsigned size) {
 
 static void ledpwm_write(uint32_t off, unsigned size, uint32_t value) {
     word_put(m.ledpwm.reg, off, size, value);
-    ledpwm_log_t* log = &m.ledpwm_writes;
+    ledpwm_log_t* log  = &m.ledpwm_writes;
     log->at[log->next] = (ch643_reg_write){m.cpu.pc, (uint16_t)off, (uint8_t)size, value};
-    log->next = (log->next + 1) % LEDPWM_LOG;
+    log->next          = (log->next + 1) % LEDPWM_LOG;
     if (log->seen < LEDPWM_LOG) log->seen++;
     if (off != 0x00 || size != 4) return;
     if (value & (1u << LEDPWM_SWITCH_OE)) {
         unsigned row = value & 0x0Fu;  // s_com_sel_for_row is 0x10 | row
         if (row < LED_MATRIX_ROWS) ledpwm_capture(row);
         m.ledpwm.scanning = true;
-        m.next_row_cycle = m.cpu.cycles + LEDPWM_ROW_CYCLES;
+        m.next_row_cycle  = m.cpu.cycles + LEDPWM_ROW_CYCLES;
     } else {  // LEDMatrix_Deinit writes SWITCH = 0
         m.ledpwm.scanning = false;
     }
@@ -324,55 +357,79 @@ static bool irq_enabled(unsigned irq) {
     return (m.pfic.ienr[irq >> 5] >> (irq & 31)) & 1u;
 }
 
-static void irq_pend(unsigned irq) { m.pfic.ipr[irq >> 5] |= 1u << (irq & 31); }
-static void irq_clear(unsigned irq) { m.pfic.ipr[irq >> 5] &= ~(1u << (irq & 31)); }
+static void irq_pend(unsigned irq) {
+    m.pfic.ipr[irq >> 5] |= 1u << (irq & 31);
+}
+static void irq_clear(unsigned irq) {
+    m.pfic.ipr[irq >> 5] &= ~(1u << (irq & 31));
+}
 
 static uint32_t pfic_read(uint32_t off, unsigned size) {
     uint32_t word = 0;
     switch (off & ~3u) {
-        case 0x00: word = 0; break;  // ISR: which IRQ is running (not modelled)
-        case 0x20: word = m.pfic.ipr[(off >> 2) - 8]; break;   // IPR: pending
-        case 0x40: word = m.pfic.ithresdr; break;
-        case 0x48: word = m.pfic.cfgr; break;
-        case 0x4c: word = m.pfic.gisr; break;
-        case 0x60: word = m.pfic.vtfaddr[((off - 0x60) >> 2)]; break;
-        case 0xd10: word = m.pfic.sctlr; break;
-        default: break;  // IENR/IRER/IPSR/IPRR are write-only
+        case 0x00:
+            word = 0;
+            break;  // ISR: which IRQ is running (not modelled)
+        case 0x20:
+            word = m.pfic.ipr[(off >> 2) - 8];
+            break;  // IPR: pending
+        case 0x40:
+            word = m.pfic.ithresdr;
+            break;
+        case 0x48:
+            word = m.pfic.cfgr;
+            break;
+        case 0x4c:
+            word = m.pfic.gisr;
+            break;
+        case 0x60:
+            word = m.pfic.vtfaddr[((off - 0x60) >> 2)];
+            break;
+        case 0xd10:
+            word = m.pfic.sctlr;
+            break;
+        default:
+            break;  // IENR/IRER/IPSR/IPRR are write-only
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
 
 static void pfic_write(uint32_t off, unsigned size, uint32_t value) {
     unsigned n;
-    (void)size;  // every PFIC register here is written whole
+    (void)size;                         // every PFIC register here is written whole
     if (off >= 0x100 && off < 0x120) {  // IENR: a write sets the enable bits
-        n = (off - 0x100) >> 2;
+        n              = (off - 0x100) >> 2;
         m.pfic.ienr[n] = value;
         return;
     }
     if (off >= 0x180 && off < 0x1a0) {  // IRER
-        n = (off - 0x180) >> 2;
+        n               = (off - 0x180) >> 2;
         m.pfic.ienr[n] &= ~value;
         return;
     }
     if (off >= 0x200 && off < 0x220) {  // IPSR: set pending
-        n = (off - 0x200) >> 2;
+        n              = (off - 0x200) >> 2;
         m.pfic.ipr[n] |= value;
         return;
     }
     if (off >= 0x280 && off < 0x2a0) {  // IPRR: clear pending
-        n = (off - 0x280) >> 2;
+        n              = (off - 0x280) >> 2;
         m.pfic.ipr[n] &= ~value;
         return;
     }
     switch (off) {
-        case 0x40: m.pfic.ithresdr = value; break;
-        case 0x48: m.pfic.cfgr = value; break;
+        case 0x40:
+            m.pfic.ithresdr = value;
+            break;
+        case 0x48:
+            m.pfic.cfgr = value;
+            break;
         case 0xd10:
             m.pfic.sctlr = value;
             if (value & (1u << PFIC_SYSRST)) m.needs_reset = true;  // jump_to_bootloader
             break;
-        default: break;
+        default:
+            break;
     }
 }
 
@@ -382,13 +439,27 @@ static void pfic_write(uint32_t off, unsigned size, uint32_t value) {
 static uint32_t fpec_read(uint32_t off, unsigned size) {
     uint32_t word;
     switch (off & ~3u) {
-        case 0x00: word = m.fpec.actlr; break;
-        case 0x0c: word = m.fpec.statr; break;
-        case 0x10: word = m.fpec.ctlr; break;
-        case 0x14: word = m.fpec.addr; break;
-        case 0x1c: word = m.fpec.obr; break;
-        case 0x20: word = m.fpec.wpr; break;
-        default: word = 0; break;  // KEYR/OBKEYR/MODEKEYR/BOOT_MODEKEYR are write-only
+        case 0x00:
+            word = m.fpec.actlr;
+            break;
+        case 0x0c:
+            word = m.fpec.statr;
+            break;
+        case 0x10:
+            word = m.fpec.ctlr;
+            break;
+        case 0x14:
+            word = m.fpec.addr;
+            break;
+        case 0x1c:
+            word = m.fpec.obr;
+            break;
+        case 0x20:
+            word = m.fpec.wpr;
+            break;
+        default:
+            word = 0;
+            break;  // KEYR/OBKEYR/MODEKEYR/BOOT_MODEKEYR are write-only
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
@@ -403,12 +474,16 @@ static void fpec_write(uint32_t off, unsigned size, uint32_t value) {
         return;
     }
     switch (off) {
-        case 0x00: m.fpec.actlr = value; break;
+        case 0x00:
+            m.fpec.actlr = value;
+            break;
         case 0x04:  // KEYR: the two magic keys unlock the program/erase logic
             m.fpec.keyr = value;
             if (value == FLASH_KEY1 || value == FLASH_KEY2) m.fpec.unlocked = true;
             break;
-        case 0x08: m.fpec.obkeyr = value; break;
+        case 0x08:
+            m.fpec.obkeyr = value;
+            break;
         case 0x0c:  // STATR: writing EOP/WRPRTERR clears them
             m.fpec.statr &= ~(value & (FLASH_STATR_EOP | FLASH_STATR_WRPRTERR));
             break;
@@ -423,12 +498,23 @@ static void fpec_write(uint32_t off, unsigned size, uint32_t value) {
             if (value & FLASH_CTLR_STRT) m.fpec.statr |= FLASH_STATR_EOP;
             break;
         }
-        case 0x14: m.fpec.addr = value; break;
-        case 0x1c: m.fpec.obr = value; break;
-        case 0x20: m.fpec.wpr = value; break;
-        case 0x24: m.fpec.modekeyr = value; break;
-        case 0x28: m.fpec.boot_modekeyr = value; break;
-        default: break;
+        case 0x14:
+            m.fpec.addr = value;
+            break;
+        case 0x1c:
+            m.fpec.obr = value;
+            break;
+        case 0x20:
+            m.fpec.wpr = value;
+            break;
+        case 0x24:
+            m.fpec.modekeyr = value;
+            break;
+        case 0x28:
+            m.fpec.boot_modekeyr = value;
+            break;
+        default:
+            break;
     }
 }
 
@@ -439,11 +525,18 @@ static void fpec_write(uint32_t off, unsigned size, uint32_t value) {
 // destination in PADDR.
 static void dma7_start(void) {
     uint32_t bytes = m.dma7.cntr * 4;
-    if (!(m.dma7.cfgr & 1u) || !bytes) { m.dma7.cntr = 0; return; }
+    if (!(m.dma7.cfgr & 1u) || !bytes) {
+        m.dma7.cntr = 0;
+        return;
+    }
     uint32_t from = m.dma7.maddr, to = m.dma7.paddr;
-    if (m.dma7.cfgr & 2u) { uint32_t t = from; from = to; to = t; }
+    if (m.dma7.cfgr & 2u) {
+        uint32_t t = from;
+        from       = to;
+        to         = t;
+    }
     const uint8_t* src = ram_at(from, bytes);
-    uint8_t* dst = ram_at(to, bytes);
+    uint8_t*       dst = ram_at(to, bytes);
     if (src && dst && bytes <= CH643_RAM_SIZE) memmove(dst, src, bytes);
     m.dma7.cntr = 0;
 }
@@ -451,11 +544,20 @@ static void dma7_start(void) {
 static uint32_t dma7_read(uint32_t off, unsigned size) {
     uint32_t word = 0;
     switch (off) {
-        case 0x00: word = m.dma7.cfgr; break;
-        case 0x04: word = m.dma7.cntr; break;
-        case 0x08: word = m.dma7.paddr; break;
-        case 0x0c: word = m.dma7.maddr; break;
-        default: break;
+        case 0x00:
+            word = m.dma7.cfgr;
+            break;
+        case 0x04:
+            word = m.dma7.cntr;
+            break;
+        case 0x08:
+            word = m.dma7.paddr;
+            break;
+        case 0x0c:
+            word = m.dma7.maddr;
+            break;
+        default:
+            break;
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
@@ -463,11 +565,20 @@ static uint32_t dma7_read(uint32_t off, unsigned size) {
 static void dma7_write(uint32_t off, unsigned size, uint32_t value) {
     uint32_t* field = 0;
     switch (off) {
-        case 0x00: field = &m.dma7.cfgr; break;
-        case 0x04: field = &m.dma7.cntr; break;
-        case 0x08: field = &m.dma7.paddr; break;
-        case 0x0c: field = &m.dma7.maddr; break;
-        default: return;
+        case 0x00:
+            field = &m.dma7.cfgr;
+            break;
+        case 0x04:
+            field = &m.dma7.cntr;
+            break;
+        case 0x08:
+            field = &m.dma7.paddr;
+            break;
+        case 0x0c:
+            field = &m.dma7.maddr;
+            break;
+        default:
+            return;
     }
     *field = value;
     if (off == 0x00 && (value & 1u)) dma7_start();
@@ -484,12 +595,12 @@ static uint32_t tim2_read(uint32_t off, unsigned size) {
 
 static void tim2_write(uint32_t off, unsigned size, uint32_t value) {
     word_put(m.tim2.reg, off, size, value);
-    uint16_t ctlr1 = m.tim2.reg[0x00] | (m.tim2.reg[0x01] << 8);
+    uint16_t ctlr1     = m.tim2.reg[0x00] | (m.tim2.reg[0x01] << 8);
     uint16_t dmaintenr = m.tim2.reg[0x0C] | (m.tim2.reg[0x0D] << 8);
-    bool running = (ctlr1 & TIM_CEN) && (dmaintenr & TIM_UIE);
+    bool     running   = (ctlr1 & TIM_CEN) && (dmaintenr & TIM_UIE);
     if (running) {
-        uint32_t atrlr = m.tim2.reg[0x2C] | (m.tim2.reg[0x2D] << 8);
-        uint32_t psc = m.tim2.reg[0x28] | (m.tim2.reg[0x29] << 8);
+        uint32_t atrlr  = m.tim2.reg[0x2C] | (m.tim2.reg[0x2D] << 8);
+        uint32_t psc    = m.tim2.reg[0x28] | (m.tim2.reg[0x29] << 8);
         uint64_t period = (uint64_t)(psc + 1) * (atrlr + 1);
         if (period < 16) period = 16;
         if (!m.tim2.running) m.tim2.next_cycle = m.cpu.cycles + period;
@@ -504,24 +615,47 @@ static void tim2_write(uint32_t off, unsigned size, uint32_t value) {
 static uint32_t systick_read(uint32_t off, unsigned size) {
     uint32_t word;
     switch (off) {
-        case 0x00: word = m.systick.ctlr; break;
-        case 0x04: word = m.systick.sr; break;
-        case 0x08: word = (uint32_t)m.cpu.cycles; break;   // CNTL
-        case 0x0c: word = (uint32_t)(m.cpu.cycles >> 32); break;  // CNTH
-        case 0x10: word = m.systick.cmpl; break;
-        case 0x14: word = m.systick.cmph; break;
-        default: word = 0; break;
+        case 0x00:
+            word = m.systick.ctlr;
+            break;
+        case 0x04:
+            word = m.systick.sr;
+            break;
+        case 0x08:
+            word = (uint32_t)m.cpu.cycles;
+            break;  // CNTL
+        case 0x0c:
+            word = (uint32_t)(m.cpu.cycles >> 32);
+            break;  // CNTH
+        case 0x10:
+            word = m.systick.cmpl;
+            break;
+        case 0x14:
+            word = m.systick.cmph;
+            break;
+        default:
+            word = 0;
+            break;
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
 
 static void systick_write(uint32_t off, unsigned size, uint32_t value) {
     switch (off) {
-        case 0x00: m.systick.ctlr = value; break;
-        case 0x04: m.systick.sr = value; break;
-        case 0x10: m.systick.cmpl = value; break;
-        case 0x14: m.systick.cmph = value; break;
-        default: break;  // CNT is free-running: it is the core's cycle count
+        case 0x00:
+            m.systick.ctlr = value;
+            break;
+        case 0x04:
+            m.systick.sr = value;
+            break;
+        case 0x10:
+            m.systick.cmpl = value;
+            break;
+        case 0x14:
+            m.systick.cmph = value;
+            break;
+        default:
+            break;  // CNT is free-running: it is the core's cycle count
     }
     (void)size;
 }
@@ -531,30 +665,46 @@ static void systick_write(uint32_t off, unsigned size, uint32_t value) {
 static uint32_t exti_read(uint32_t off, unsigned size) {
     uint32_t word;
     switch (off) {
-        case 0x00: word = m.exti.intenr; break;
-        case 0x04: word = m.exti.evenr; break;
-        case 0x08: word = m.exti.rtenr; break;
-        case 0x0c: word = m.exti.ftenr; break;
-        case 0x10: word = m.exti.swievr; break;
-        default: word = m.exti.intfr; break;  // 0x14 INTFR
+        case 0x00:
+            word = m.exti.intenr;
+            break;
+        case 0x04:
+            word = m.exti.evenr;
+            break;
+        case 0x08:
+            word = m.exti.rtenr;
+            break;
+        case 0x0c:
+            word = m.exti.ftenr;
+            break;
+        case 0x10:
+            word = m.exti.swievr;
+            break;
+        default:
+            word = m.exti.intfr;
+            break;  // 0x14 INTFR
     }
     return (word >> ((off & 3u) * 8)) & mask_for(size);
 }
 
 static void exti_write(uint32_t off, unsigned size, uint32_t value) {
-    uint32_t* field = off == 0x00 ? &m.exti.intenr : off == 0x04 ? &m.exti.evenr
-                      : off == 0x08 ? &m.exti.rtenr : off == 0x0c ? &m.exti.ftenr
-                      : off == 0x10 ? &m.exti.swievr : &m.exti.intfr;
+    uint32_t* field = off == 0x00   ? &m.exti.intenr
+                      : off == 0x04 ? &m.exti.evenr
+                      : off == 0x08 ? &m.exti.rtenr
+                      : off == 0x0c ? &m.exti.ftenr
+                      : off == 0x10 ? &m.exti.swievr
+                                    : &m.exti.intfr;
     if (off == 0x14) {  // INTFR: writing a 1 clears that line's flag
-        if (size == 4) m.exti.intfr &= ~value;
-        else m.exti.intfr &= ~(mask_for(size) << ((off & 3u) * 8));
+        if (size == 4)
+            m.exti.intfr &= ~value;
+        else
+            m.exti.intfr &= ~(mask_for(size) << ((off & 3u) * 8));
         return;
     }
     if (size == 4)
         *field = value;
     else
-        *field = (*field & ~(mask_for(size) << ((off & 3u) * 8))) |
-                 ((value & mask_for(size)) << ((off & 3u) * 8));
+        *field = (*field & ~(mask_for(size) << ((off & 3u) * 8))) | ((value & mask_for(size)) << ((off & 3u) * 8));
     if (off == 0x10 && (value & 0x3FFu)) m.exti.intfr |= value & 0x3FFu;  // SWIEVR: software event
 }
 
@@ -575,7 +725,7 @@ static void dmd_write(uint32_t off, unsigned size, uint32_t value) {
     unsigned n = (value & 0x7Fu);
     if (n < 4) return;
     n -= 4;  // the header byte said how many characters follow
-    char buf[8];
+    char     buf[8];
     unsigned got = 0;
     for (unsigned i = 1; i <= 3 && got < n; i++, got++) buf[got] = (char)((value >> (8 * i)) & 0xFF);
     for (unsigned i = 0; got < n && i < 4; i++, got++) buf[got] = (char)((m.dmdata1 >> (8 * i)) & 0xFF);
@@ -610,20 +760,30 @@ static uint8_t* regfile_at(uint32_t addr, unsigned size) {
 
 static uint32_t mmio_read(uint32_t addr, unsigned size) {
     uint32_t v;
-    if (addr >= GPIOA_BASE && addr < GPIOA_BASE + 0x24) v = gpio_read(0, addr - GPIOA_BASE, size);
-    else if (addr >= GPIOB_BASE && addr < GPIOB_BASE + 0x24) v = gpio_read(1, addr - GPIOB_BASE, size);
-    else if (addr >= GPIOC_BASE && addr < GPIOC_BASE + 0x24) v = gpio_read(2, addr - GPIOC_BASE, size);
-    else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24) v = gpio_read(3, addr - GPIOD_BASE, size);
-    else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C) v = ledpwm_read(addr - LEDPWM_BASE, size);
-    else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14) v = pfic_read(addr - PFIC_BASE, size);
-    else if (addr >= SYSTICK_BASE && addr < SYSTICK_BASE + 0x18) v = systick_read(addr - SYSTICK_BASE, size);
+    if (addr >= GPIOA_BASE && addr < GPIOA_BASE + 0x24)
+        v = gpio_read(0, addr - GPIOA_BASE, size);
+    else if (addr >= GPIOB_BASE && addr < GPIOB_BASE + 0x24)
+        v = gpio_read(1, addr - GPIOB_BASE, size);
+    else if (addr >= GPIOC_BASE && addr < GPIOC_BASE + 0x24)
+        v = gpio_read(2, addr - GPIOC_BASE, size);
+    else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24)
+        v = gpio_read(3, addr - GPIOD_BASE, size);
+    else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C)
+        v = ledpwm_read(addr - LEDPWM_BASE, size);
+    else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14)
+        v = pfic_read(addr - PFIC_BASE, size);
+    else if (addr >= SYSTICK_BASE && addr < SYSTICK_BASE + 0x18)
+        v = systick_read(addr - SYSTICK_BASE, size);
     else if (addr >= EXTI_BASE && addr < EXTI_BASE + 0x18) {
         v = exti_read(addr - EXTI_BASE, size);
     } else if (addr >= FPEC_BASE && addr < FPEC_BASE + 0x2C) {
         v = fpec_read(addr - FPEC_BASE, size);
-    } else if (addr >= TIM2_BASE && addr < TIM2_BASE + 0x64) v = tim2_read(addr - TIM2_BASE, size);
-    else if (addr >= DMA1_BASE + 0x80 && addr < DMA1_BASE + 0x94) v = dma7_read(addr - (DMA1_BASE + 0x80), size);
-    else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8) v = dmd_read(addr - DMDATA0_ADDR, size);
+    } else if (addr >= TIM2_BASE && addr < TIM2_BASE + 0x64)
+        v = tim2_read(addr - TIM2_BASE, size);
+    else if (addr >= DMA1_BASE + 0x80 && addr < DMA1_BASE + 0x94)
+        v = dma7_read(addr - (DMA1_BASE + 0x80), size);
+    else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8)
+        v = dmd_read(addr - DMDATA0_ADDR, size);
     else {
         uint8_t* p = regfile_at(addr, size);
         if (p) {
@@ -631,7 +791,7 @@ static uint32_t mmio_read(uint32_t addr, unsigned size) {
             for (unsigned i = 0; i < size; i++) v |= (uint32_t)p[i] << (8 * i);
         } else {
             uint32_t* slot = stray_slot(addr & ~3u);
-            v = slot ? *slot : 0;
+            v              = slot ? *slot : 0;
             if (size < 4) v = (v >> ((addr & 3u) * 8)) & mask_for(size);
         }
     }
@@ -639,13 +799,20 @@ static uint32_t mmio_read(uint32_t addr, unsigned size) {
 }
 
 static void mmio_write(uint32_t addr, unsigned size, uint32_t value) {
-    if (addr >= GPIOA_BASE && addr < GPIOA_BASE + 0x24) gpio_write(0, addr - GPIOA_BASE, size, value);
-    else if (addr >= GPIOB_BASE && addr < GPIOB_BASE + 0x24) gpio_write(1, addr - GPIOB_BASE, size, value);
-    else if (addr >= GPIOC_BASE && addr < GPIOC_BASE + 0x24) gpio_write(2, addr - GPIOC_BASE, size, value);
-    else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24) gpio_write(3, addr - GPIOD_BASE, size, value);
-    else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C) ledpwm_write(addr - LEDPWM_BASE, size, value);
-    else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14) pfic_write(addr - PFIC_BASE, size, value);
-    else if (addr >= SYSTICK_BASE && addr < SYSTICK_BASE + 0x18) systick_write(addr - SYSTICK_BASE, size, value);
+    if (addr >= GPIOA_BASE && addr < GPIOA_BASE + 0x24)
+        gpio_write(0, addr - GPIOA_BASE, size, value);
+    else if (addr >= GPIOB_BASE && addr < GPIOB_BASE + 0x24)
+        gpio_write(1, addr - GPIOB_BASE, size, value);
+    else if (addr >= GPIOC_BASE && addr < GPIOC_BASE + 0x24)
+        gpio_write(2, addr - GPIOC_BASE, size, value);
+    else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24)
+        gpio_write(3, addr - GPIOD_BASE, size, value);
+    else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C)
+        ledpwm_write(addr - LEDPWM_BASE, size, value);
+    else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14)
+        pfic_write(addr - PFIC_BASE, size, value);
+    else if (addr >= SYSTICK_BASE && addr < SYSTICK_BASE + 0x18)
+        systick_write(addr - SYSTICK_BASE, size, value);
     else if (addr >= EXTI_BASE && addr < EXTI_BASE + 0x18) {
         exti_write(addr - EXTI_BASE, size, value);
     } else if (addr >= FPEC_BASE && addr < FPEC_BASE + 0x2C) {
@@ -687,16 +854,16 @@ static uint32_t irq_poll(rv32_t* cpu) {
     if (m.tim2.running) {
         while (cpu->cycles >= m.tim2.next_cycle) {
             m.tim2.next_cycle += (uint64_t)((m.tim2.reg[0x28] | (m.tim2.reg[0x29] << 8)) + 1) *
-                                  ((m.tim2.reg[0x2C] | (m.tim2.reg[0x2D] << 8)) + 1);
-            m.tim2.reg[0x10] |= TIM_UIF;
+                                 ((m.tim2.reg[0x2C] | (m.tim2.reg[0x2D] << 8)) + 1);
+            m.tim2.reg[0x10]  |= TIM_UIF;
             irq_pend(CH643_IRQ_TIM2);
         }
     }
     if (m.exti.intfr & m.exti.intenr) {
         uint32_t lines = m.exti.intfr & m.exti.intenr;
-        if (lines & 0xFFu) irq_pend(CH643_IRQ_EXTI7_0);        // lines 0..7
-        if (lines & 0xFF00u) irq_pend(CH643_IRQ_EXTI15_8);     // lines 8..15
-        if (lines & 0x3FF0000u) irq_pend(CH643_IRQ_EXTI25_16); // lines 16..25
+        if (lines & 0xFFu) irq_pend(CH643_IRQ_EXTI7_0);         // lines 0..7
+        if (lines & 0xFF00u) irq_pend(CH643_IRQ_EXTI15_8);      // lines 8..15
+        if (lines & 0x3FF0000u) irq_pend(CH643_IRQ_EXTI25_16);  // lines 16..25
     }
 
     int irq = (cpu->mstatus & HH_MSTATUS_MIE) ? pick_irq() : -1;
@@ -744,7 +911,10 @@ typedef struct {
     uint8_t pin;
 } button_pin_t;
 static const button_pin_t s_button_pin[CH643_BUTTONS] = {
-    {1, 20}, {2, 4}, {2, 5}, {1, 18},
+    {1, 20},
+    {2, 4},
+    {2, 5},
+    {1, 18},
 };
 static const uint32_t s_button_line[CH643_BUTTONS] = {1u << 20, 1u << 4, 1u << 5, 1u << 18};
 
@@ -752,11 +922,13 @@ void ch643_set_button(unsigned index, bool down) {
     if (index >= CH643_BUTTONS) return;
     bool was = (m.buttons >> index) & 1u;
     if (was == down) return;
-    m.buttons = (uint8_t)((m.buttons & ~(1u << index)) | (down ? 1u << index : 0));
-    const button_pin_t* b = &s_button_pin[index];
-    uint32_t bit = 1u << b->pin;
-    if (down) m.gpio[b->port].held_low |= bit;
-    else m.gpio[b->port].held_low &= ~bit;
+    m.buttons               = (uint8_t)((m.buttons & ~(1u << index)) | (down ? 1u << index : 0));
+    const button_pin_t* b   = &s_button_pin[index];
+    uint32_t            bit = 1u << b->pin;
+    if (down)
+        m.gpio[b->port].held_low |= bit;
+    else
+        m.gpio[b->port].held_low &= ~bit;
 
     uint32_t line = s_button_line[index];
     if (down) {
@@ -783,19 +955,19 @@ void ch643_power_on(void) {
     memset(&m.stray, 0, sizeof m.stray);
     memset(m.regfile, 0, sizeof m.regfile);
     m.next_row_cycle = 0;
-    m.buttons = 0;
-    m.needs_reset = false;
-    m.debug_len = 0;
-    m.dmdata1 = 0;
+    m.buttons        = 0;
+    m.needs_reset    = false;
+    m.debug_len      = 0;
+    m.dmdata1        = 0;
 
-    m.cpu.pc = 0;
+    m.cpu.pc              = 0;
     m.cpu.cycles_per_insn = 4;
-    m.cpu.next_irq_cycle = 1;
-    m.cpu.ops = &s_ops;
-    m.cpu.windows[0] = (rv32_window){0x00000000u, m.flash, CH643_FLASH_SIZE};
-    m.cpu.windows[1] = (rv32_window){0x08000000u, m.flash, CH643_FLASH_SIZE};
-    m.cpu.windows[2] = (rv32_window){0x20000000u, m.ram, CH643_RAM_SIZE};
-    m.cpu.windows[3] = (rv32_window){0, 0, 0};
+    m.cpu.next_irq_cycle  = 1;
+    m.cpu.ops             = &s_ops;
+    m.cpu.windows[0]      = (rv32_window){0x00000000u, m.flash, CH643_FLASH_SIZE};
+    m.cpu.windows[1]      = (rv32_window){0x08000000u, m.flash, CH643_FLASH_SIZE};
+    m.cpu.windows[2]      = (rv32_window){0x20000000u, m.ram, CH643_RAM_SIZE};
+    m.cpu.windows[3]      = (rv32_window){0, 0, 0};
 }
 
 void ch643_load_flash(const uint8_t* image, uint32_t len) {
@@ -803,34 +975,49 @@ void ch643_load_flash(const uint8_t* image, uint32_t len) {
     memcpy(m.flash, image, len);
 }
 
-uint8_t* ch643_flash(void) { return m.flash; }
+uint8_t* ch643_flash(void) {
+    return m.flash;
+}
 
-uint8_t* ch643_ram(void) { return m.ram; }
-const uint8_t* ch643_ledpwm_regs(void) { return m.ledpwm.reg; }
-uint64_t ch643_next_row_cycle(void) { return m.next_row_cycle; }
+uint8_t* ch643_ram(void) {
+    return m.ram;
+}
+const uint8_t* ch643_ledpwm_regs(void) {
+    return m.ledpwm.reg;
+}
+uint64_t ch643_next_row_cycle(void) {
+    return m.next_row_cycle;
+}
 
 const ch643_reg_write* ch643_ledpwm_writes(unsigned* count) {
     unsigned n = m.ledpwm_writes.seen;
-    *count = n;
+    *count     = n;
     // The ring fills oldest-first; rotate so the caller reads oldest..newest.
     return &m.ledpwm_writes.at[(m.ledpwm_writes.next + LEDPWM_LOG - n) % LEDPWM_LOG];
 }
 
-rv32_t* ch643_cpu(void) { return &m.cpu; }
+rv32_t* ch643_cpu(void) {
+    return &m.cpu;
+}
 
 rv32_stop ch643_run(uint64_t insns) {
     rv32_stop stop = rv32_run(&m.cpu, insns);
     return stop;
 }
 
-bool ch643_needs_reset(void) { return m.needs_reset; }
+bool ch643_needs_reset(void) {
+    return m.needs_reset;
+}
 
-const ch643_screen* ch643_screen_state(void) { return &m.screen; }
+const ch643_screen* ch643_screen_state(void) {
+    return &m.screen;
+}
 
 unsigned ch643_debug_take(char* out, unsigned max) {
     unsigned n = m.debug_len < max ? m.debug_len : max;
     memcpy(out, m.debug, n);
-    if (n == m.debug_len) m.debug_len = 0;
+    if (n == m.debug_len)
+        m.debug_len = 0;
     else {
         memmove(m.debug, m.debug + n, m.debug_len - n);
         m.debug_len -= n;

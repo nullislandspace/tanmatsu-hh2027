@@ -17,15 +17,15 @@
 #define BADGE_CYCLES_PER_MS 48000u
 
 typedef struct {
-    uint64_t cycles;      // core cycles since power-on: what SysTick counts
-    uint64_t insns;       // instructions interpreted since power-on
-    uint32_t resets;      // times the badge asked for a system reset
-    uint32_t cpi;         // core cycles charged per interpreted instruction
-    bool standby;         // parked in standby()'s WFE, waiting for a wake
-    bool faulted;         // the core tripped the firmware's own fault handler
+    uint64_t cycles;   // core cycles since power-on: what SysTick counts
+    uint64_t insns;    // instructions interpreted since power-on
+    uint32_t resets;   // times the badge asked for a system reset
+    uint32_t cpi;      // core cycles charged per interpreted instruction
+    bool     standby;  // parked in standby()'s WFE, waiting for a wake
+    bool     faulted;  // the core tripped the firmware's own fault handler
     uint32_t fault_cause;
     uint32_t fault_pc;
-    uint32_t rows;        // matrix rows LEDPWM has scanned
+    uint32_t rows;  // matrix rows LEDPWM has scanned
 } badge_status;
 
 // Load the firmware image into emulated flash and power the badge on. A blank
@@ -45,9 +45,9 @@ bool badge_run_ms(uint32_t virtual_ms);
 void badge_pace(uint64_t wall_us, uint32_t fixed_cpi);
 
 const badge_status* badge_get_status(void);
-void badge_button(unsigned index, bool down);  // BTN1..BTN4
-unsigned badge_log(char* out, unsigned max);   // debug_output.c's printf bytes
-rv32_t* badge_cpu(void);
+void                badge_button(unsigned index, bool down);  // BTN1..BTN4
+unsigned            badge_log(char* out, unsigned max);       // debug_output.c's printf bytes
+rv32_t*             badge_cpu(void);
 
 // What the badge thinks it is doing, read out of its own RAM (hh_symbols.h).
 // Panel decoration only: reads, never writes.
@@ -55,7 +55,7 @@ unsigned badge_app_mode(void);      // HH_APP_MODE_*
 unsigned badge_running_item(void);  // store index, or 0xFF for nothing
 unsigned badge_brightness(void);    // 0..255, what buttons B and D change
 // The owner's name from the persist record, NUL-terminated into out.
-void badge_name(char* out, unsigned max);
+void     badge_name(char* out, unsigned max);
 
 // The badge's own flash (store.c items, persist.c records) between power
 // cycles: save it raw, and load it back before booting.
