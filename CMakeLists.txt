@@ -11,24 +11,30 @@ project(app C)
 set(APP_SOURCES
     main/main.c
     main/crt0.c
+    # The emulator itself: an RV32IMAC interpreter, a model of the CH643Q's
+    # peripherals, the badge level on top of that, and the screen it drives.
+    # Nothing here touches the firmware image: it runs as flashed.
+    main/hh2027/badge.c
+    main/hh2027/badge_view.c
+    main/hh2027/ch643.c
+    main/hh2027/rv32.c
 )
 
 # Automated device tests (main/testkit/, README "Automated device tests").
 # Opt-in: uncomment to build them in, and set where shots go. An app
 # without SynthEngine3D adds TESTKIT_NO_ENGINE to the definitions.
-# list(APPEND APP_SOURCES
-#     main/testkit/debugcon.c
-#     main/testkit/devtest.c
-#     main/testkit/profile.c
-#     main/testkit/report.c
-#     main/testkit/screenshot.c
-#     main/testkit/showtime.c
-# )
-# add_compile_definitions(SCREENSHOT_DIR="/sd/myapp")
+list(APPEND APP_SOURCES
+    main/testkit/debugcon.c
+    main/testkit/report.c
+    main/testkit/screenshot.c
+)
+add_compile_definitions(TESTKIT_NO_ENGINE HH_TESTKIT SCREENSHOT_DIR="/sd/hh2027/test")
 
 # Include directories — add paths to your headers here
 set(APP_INCLUDES
     main
+    main/hh2027
+    main/testkit
     include
     include/esp_additions/include
 )

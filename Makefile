@@ -8,8 +8,12 @@ BADGELINKPORT ?=
 SHELL := /usr/bin/env bash
 
 # App installation settings
-APP_SLUG_NAME ?= tld.username.gracetemplate
-APP_INSTALL_BASE_PATH ?= /int/apps/
+# The slug the launcher knows this app by, and where it lives on the card.
+# /sd/apps/ rather than /int/apps/ because the emulator writes its own files
+# there: the badge's flash (main/main.c save_flash) sits beside app.so, and a
+# player who wants to keep what the badge saved copies one card, not two.
+APP_SLUG_NAME ?= at.cavac.hh2027emu
+APP_INSTALL_BASE_PATH ?= /sd/apps/
 APP_INSTALL_PATH = $(APP_INSTALL_BASE_PATH)$(APP_SLUG_NAME)
 
 # ESP-IDF tools path (needed for the RISC-V cross-compiler)
@@ -92,6 +96,119 @@ testcompare:
 recover:
 	source "$(IDF_SOURCE)" >/dev/null && python3 tools/recover.py --port "$(PORT)"
 
+# Host runs of the badge: the core, its peripherals and the badge level,
+# compiled for this PC instead of for the P4. No screen, no graceloader -- and
+# a PC interpreter is orders of magnitude faster than the one inside app.so,
+# which is where long soaks, instruction traces and the row-timing checks
+# belong.
+#
+#   make host
+#   ./work/hh_host  --image assets/ledmatrix.bin --seconds 30 --ascii 500
+#   ./work/hh_trace --image assets/ledmatrix.bin --n 5000
+#
+HOST_CC ?= cc
+HOST_DIR ?= work
+# The platform-free three: nothing in here knows about pax-gfx or ESP-IDF.
+HOST_CORE := main/hh2027/badge.c main/hh2027/ch643.c main/hh2027/rv32.c
+HOST_CFLAGS ?= -std=gnu11 -O2 -Wall -Wextra
+
+.PHONY: host
+host:
+	mkdir -p $(HOST_DIR)
+	$(HOST_CC) $(HOST_CFLAGS) -I main/hh2027 tools/host/hh_host.c $(HOST_CORE) -o $(HOST_DIR)/hh_host -lm
+	$(HOST_CC) $(HOST_CFLAGS) -I main/hh2027 tools/host/hh_trace.c $(HOST_CORE) -o $(HOST_DIR)/hh_trace -lm
+	@echo "=== $(HOST_DIR)/hh_host and $(HOST_DIR)/hh_trace built ==="
+
+# The virtual graceloader (../virtual-tanmatsu-graceloader): this same app.so,
+# run on this PC by an RV32 interpreter with an SDL window for the screen and
+# the keyboard for the badge's four buttons. `hh2027` is one of the apps its
+# Makefile knows, and `hh2027-install` stages what metadata.json lists --
+# app.so and ledmatrix.bin -- onto a host directory the emulator exports as
+# /sd, so the app finds its firmware beside itself here exactly as it does on
+# a card.
+#
+#   make emu-run                  build, stage, run until the window closes
+#   make emu-run EMU_SECS=20      ... and quit by itself after 20 s
+#   make emu-build                build the emulator only
+#   make emu-test                 run the test manifest, tools/emutests.txt
+#
+# Keys on the emulator's window: Return/Select/Space A, Left/Up C, Backspace/Esc
+# B, Right/Down D (the board's letters, in menu.c's horizontal layout); F1
+# leaves to the launcher.
+#
+# Note that staging replaces the install directory, so every emu-install starts
+# from a factory-fresh badge: the badge.flash `make emu-run` kept from last
+# time is gone. Shots are written outside the install dir, under /sd/hh2027/test.
+EMU_DIR ?= ../virtual-tanmatsu-graceloader
+EMU_BIN ?= $(EMU_DIR)/build/graceloader-emulator
+EMU_INT ?= $(EMU_DIR)/int
+EMU_SD ?= $(EMU_DIR)/sd
+EMU_CARD ?= $(EMU_DIR)/card
+# Seconds to run before quitting by itself; 0 runs until the window closes.
+EMU_SECS ?= 0
+EMU_GUEST_PATH = $(APP_INSTALL_PATH)/app.so
+EMU_ARGS = --int $(EMU_INT) --sd $(EMU_SD) --card $(EMU_CARD) $(EMU_GUEST_PATH)
+
+.PHONY: emu emu-build emu-install emu-run
+emu-build:
+	$(MAKE) -C $(EMU_DIR) build
+
+emu-install: build
+	$(MAKE) -C $(EMU_DIR) hh2027-install
+
+emu-run: emu-install
+	@if [ "$(EMU_SECS)" -gt 0 ]; then \
+	  timeout "$(EMU_SECS)" "$(EMU_BIN)" $(EMU_ARGS) || test $$? -eq 124; \
+	else \
+	  "$(EMU_BIN)" $(EMU_ARGS); \
+	fi
+
+emu: emu-run
+
+# The same debug console the badge runs (main/testkit/debugcon.c), driven
+# through the emulator: the emulator backs USB-serial/JTAG with stdin, so a
+# command piped in is a command the app receives, its @@SR-*@@ records come out
+# on stdout, and the app leaves to the launcher -- which ends the emulator --
+# when the line says EXIT.
+#
+#   make emu-test
+#
+# What runs lives in tools/emutests.txt, one launch per line, ';' between the
+# commands of one launch: a run is reproducible and reviewable instead of
+# retyped. Everything the app printed is kept in results/emulator/latest.log
+# and the screenshots land in $(EMU_SD)/hh2027/test/, which is where the app
+# was told to write them (SCREENSHOT_DIR in CMakeLists.txt).
+#
+# Console verbs (main/main.c console_line): SHOT <name>, WAIT <badge_ms>,
+# KEY <1..4> <0|1>, CPI <n> (0 unpins), STATUS, RESET, SAVE, EXIT.
+EMU_TEST_FILE ?= tools/emutests.txt
+EMU_TEST_LOG  ?= results/emulator/latest.log
+EMU_SHOTS     ?= $(EMU_SD)/hh2027/test
+# Per test. The app exits by itself at the end of a line, so this only fires
+# if one hangs.
+EMU_TEST_SECS ?= 240
+
+.PHONY: emu-test
+emu-test: emu-install
+	@rm -f $(EMU_SHOTS)/*.png
+	@mkdir -p $(dir $(EMU_TEST_LOG))
+	@: > $(EMU_TEST_LOG)
+	@n=0; fail=0; \
+	 while IFS= read -r line; do \
+	   case "$$line" in ''|'#'*) continue;; esac; \
+	   n=$$((n+1)); \
+	   echo "--- $$line"; \
+	   out=$$(mktemp); \
+	   printf '%s\n' "$$line" | tr ';' '\n' | timeout $(EMU_TEST_SECS) "$(EMU_BIN)" $(EMU_ARGS) > "$$out" 2>&1; \
+	   rc=$$?; \
+	   cat "$$out" >> "$(EMU_TEST_LOG)"; \
+	   grep -aE '@@SR-[A-Z]+@@' "$$out" | sed 's/^/    /'; \
+	   rm -f "$$out"; \
+	   if [ $$rc -ne 0 ] && [ $$rc -ne 124 ]; then echo "    exit $$rc"; fail=1; fi; \
+	 done < $(EMU_TEST_FILE); \
+	 echo "--- $$n test(s) -> $(EMU_TEST_LOG); shots in $(EMU_SHOTS)"; \
+	 test $$fail -eq 0
+
 # Badgelink
 .PHONY: badgelink
 badgelink:
@@ -119,6 +236,11 @@ install: build
 	cd badgelink/tools; ./badgelink.sh $(BADGELINK_CONN) fs upload $(APP_INSTALL_PATH)/icon64.png ../../metadata/icon64.png
 	@echo "Uploading app.so..."
 	cd badgelink/tools; ./badgelink.sh $(BADGELINK_CONN) fs upload $(APP_INSTALL_PATH)/app.so ../../$(BUILD)/app.so
+	@echo "Uploading ledmatrix.bin..."
+	# The badge's firmware, on the card and not inside app.so: it is the
+	# original image, byte for byte, and it stays replaceable -- a new badge
+	# revision is a file, not a rebuild (assets/ledmatrix.bin).
+	cd badgelink/tools; ./badgelink.sh $(BADGELINK_CONN) fs upload $(APP_INSTALL_PATH)/ledmatrix.bin ../../assets/ledmatrix.bin
 	@echo "=== Installation complete ==="
 
 GRACELOADER_SLUG ?= at.cavac.graceloader
