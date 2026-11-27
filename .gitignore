@@ -10,3 +10,6 @@ CLAUDE.md
 badgelink
 esp-idf-tools
 esp-idf
+work/
+results/
+rvc_expanded.bin

@@ -36,6 +36,12 @@
 typedef struct {
     char const* app;
     char const* (*state)(void);
+    // Optional: an app's own commands. The test kit only knows
+    // PING/RUN/EXIT/BADGELINK; `handles` says whether a line it does not
+    // know belongs to the app, in which case it is queued for the app's
+    // loop exactly like RUN is. NULL (what apps that do not need it get)
+    // leaves such a line unknown, as it always was.
+    bool (*handles)(char const* line);
 } debugcon_identity_t;
 
 // Start the listener task (installs the USB-serial/JTAG driver).

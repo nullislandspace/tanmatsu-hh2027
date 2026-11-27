@@ -59,6 +59,21 @@ void debugcon_hello(char const* kind) {
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
+// Hand a command to the main loop.
+static void queue_line(char const* line) {
+    // Stop the banner right away, before the main loop picks it up.
+    s_busy = true;
+    cmd_t cmd;
+    strlcpy(cmd.line, line, sizeof(cmd.line));
+    // Never block the listener on a main loop that is not draining
+    // the queue: drop the command instead, say so, and let the
+    // banner come back, which tells the host we are still idle.
+    if (xQueueSend(s_queue, &cmd, QUEUE_WAIT) != pdTRUE) {
+        ESP_LOGE(TAG, "command queue full, dropped: %s", line);
+        s_busy = false;
+    }
+}
+
 static void handle_line(char const* line) {
     if (line[0] == '\0') return;
     if (strcmp(line, "PING") == 0) {
@@ -66,17 +81,12 @@ static void handle_line(char const* line) {
         return;
     }
     if (strncmp(line, "RUN ", 4) == 0 || strcmp(line, "EXIT") == 0 || strcmp(line, "BADGELINK") == 0) {
-        // Stop the banner right away, before the main loop picks it up.
-        s_busy = true;
-        cmd_t cmd;
-        strlcpy(cmd.line, line, sizeof(cmd.line));
-        // Never block the listener on a main loop that is not draining
-        // the queue: drop the command instead, say so, and let the
-        // banner come back, which tells the host we are still idle.
-        if (xQueueSend(s_queue, &cmd, QUEUE_WAIT) != pdTRUE) {
-            ESP_LOGE(TAG, "command queue full, dropped: %s", line);
-            s_busy = false;
-        }
+        queue_line(line);
+        return;
+    }
+    // The app's own commands, which it says it wants (see debugcon.h).
+    if (s_id && s_id->handles && s_id->handles(line)) {
+        queue_line(line);
         return;
     }
     ESP_LOGW(TAG, "unknown command: %s", line);

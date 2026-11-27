@@ -1,0 +1,23 @@
+# One launch per line, ';' between the commands of that launch. `make emu-test`
+# feeds each line to the app's debug console (main/testkit/debugcon.c) through
+# the emulator's stdin.
+# Verbs: SHOT <name> | WAIT <badge_ms> | KEY <1..4> <0|1> | CPI <n> | STATUS |
+#        RESET | SAVE | EXIT        (main/main.c console_line)
+# KEY index: 1=A(select) 2=C(previous) 3=B(back, brighter in an app) 4=D(next,
+# dimmer). CPI pins core cycles per interpreted instruction, so WAIT counts
+# badge time and not host time.
+
+# A badge second after power-on: on its name tag, past the factory test.
+CPI 16; WAIT 1000; STATUS; EXIT
+
+# A marquee moves: the same scene, a badge second apart.
+CPI 16; WAIT 1200; SHOT marquee_a; WAIT 1000; SHOT marquee_b; EXIT
+
+# The menu: A opens it, D moves on.
+CPI 16; WAIT 1200; KEY 1 1; WAIT 200; KEY 1 0; WAIT 1500; SHOT menu; KEY 4 1; WAIT 200; KEY 4 0; WAIT 1500; SHOT menu_next; EXIT
+
+# Button B does what apps/fx.h says it does: brightness up.
+CPI 16; WAIT 1200; KEY 1 1; WAIT 200; KEY 1 0; WAIT 1500; KEY 3 1; WAIT 200; KEY 3 0; WAIT 1000; STATUS; SHOT brighter; EXIT
+
+# What the badge saved is what it reads back after a power cycle.
+CPI 16; WAIT 1200; SAVE; RESET; WAIT 1500; STATUS; EXIT

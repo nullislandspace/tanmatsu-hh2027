@@ -1,119 +1,104 @@
-# Tanmatsu graceloader template app project
+# HackerHotel 2027, emulated
 
-This template project shows how to build an app for Tanmatsu using [Graceloader](https://github.com/nullislandspace/tanmatsu-graceloader)
+A Tanmatsu app that runs the HackerHotel 2027 badge inside the Tanmatsu.
 
-## 3D: SynthEngine3D
+The badge is a WCH CH643Q with a starfish-shaped LED matrix and four buttons.
+This app does not reimplement what that badge does. It interprets the badge's
+own firmware image -- `assets/ledmatrix.bin`, the same bytes a WCH-Link
+flashes -- on the RV32 interpreter in `main/hh2027/rv32.c`, against a model of
+the chip's peripherals, and paints the matrix it drives onto the Tanmatsu's
+screen. The badge's main loop, its menu, its apps, its name tag and its
+persist records all come out of that image.
 
-[SynthEngine3D](https://github.com/nullislandspace/synthengine3D) is the 3D engine for
-graceloader apps: a software rasteriser (z-buffer and raycast), PPA compositing, meshes,
-textures, lighting, audio and UI helpers, with its own `se_run()` main loop.
+**The image is never patched, relocated or recompiled.** It is read off the SD
+card next to `app.so`, copied unchanged into emulated flash at the address the
+boot ROM maps there, and executed opcode by opcode. A new badge revision is a
+different file, not a different build.
 
-The engine is **not** shipped with the template, so apps that do not want it are not
-carrying it around. What the template does ship is the build wiring, which sits idle until
-an app adds the engine. In a new app that wants 3D:
-
-```sh
-make engine     # git submodule add -b main git@github.com:nullislandspace/synthengine3D.git synthengine3D
-git add .gitmodules synthengine3D && git commit -m "Add SynthEngine3D"
-```
-
-`CMakeLists.txt` picks it up by itself: when `synthengine3D/CMakeLists.txt` exists it builds
-the engine, propagates its include directory (so app sources can `#include "synthengine3d.h"`)
-and folds its objects into `app.so`. When it does not, the link line is exactly the plain
-one, which is why every app can keep this template as `upstream` whether it uses 3D or not.
-
-Two things follow from it being a submodule:
-
-* clone such an app with `git clone --recursive`, or run `git submodule update --init` in it;
-* `git submodule update --remote synthengine3D` moves it to the newest engine, and an app
-  that wants a fixed version pins it (`ENGINE_REF=V2.0 make engine`, or check out the tag
-  inside `synthengine3D/` and commit the new pointer).
-
-Engine settings (list caps and the like) are compile definitions that must reach the
-`synthengine3d` target, so set them with `add_compile_definitions()` **before**
-`add_subdirectory(synthengine3D)` — see the engine's `docs/configuration.md`.
-
-## Automated device tests
-
-`main/testkit/` is a ready-made test loop for an app on real hardware. The host
-sends a command over the debug console, the app runs it inside its own frame
-loop, reports machine-readable records, and returns to the launcher by itself —
-so `make cycle` builds, installs, runs, tests and comes back with a verdict
-without anyone touching the badge.
+## Running it
 
 ```sh
-make cycle       TEST="perf  scene=title secs=20"       # frame rate, phase split, primitive counts
-make cycle       TEST="shots scene=title ms=0,1500,4000" # render exact instants, save PNGs + hashes
-make testrefs    TEST="shots scene=title ms=0,1500,4000" # store those hashes as the references
-make testcompare TEST="shots scene=title ms=0,1500,4000" # compare against them: a regression test
-make recover                                             # after a crash or a hang
+make install      # build, then upload to the Tanmatsu over BadgeLink
+make run          # start it from the launcher
+make emu-run      # build, stage and run in ../virtual-tanmatsu-graceloader
+make emu-test     # the scripted runs in tools/emutests.txt, in the emulator
+make host         # the badge core alone, on the host: work/hh_host, work/hh_trace
 ```
 
-Results land in `results/<UTC>-<test>-<scene>/` as `console.log` + `result.json`;
-references live in `tests/refs/manifest.json`. Exit codes: 0 ok, 1 link, 2 crash,
-3 the test reported bad, 4 an image mismatch, 5 usage.
+`make install` puts everything under **`/sd/apps/at.cavac.hh2027emu/`** -- not
+`/int/apps/` -- because the app writes there too (its `badge.flash`) and
+because `ledmatrix.bin` has to stay replaceable. That directory ends up with
+`app.so`, `metadata.json`, the three icons and `ledmatrix.bin`; without the
+last one the app says so on screen and leaves.
 
-### What it is
+Buttons: the Tanmatsu's four navigation keys are the badge's four buttons --
+A selects, B backs out (and brightens inside an app), C is previous, D is
+next/dimmer. The Tanmatsu power key or `F1` leaves to the launcher.
+
+`badge.flash` beside `app.so` is the badge's own 64 KB flash: what its
+`store.c` and `persist.c` wrote last time is what the firmware reads at
+power-on. It is mirrored to the card every 10 s and on exit. `make emu-install`
+replaces the whole install directory, so every emulator run starts
+factory-fresh; shots go to `/sd/hh2027/test/` instead, which survives.
+
+## Where things are
 
 | File | What |
 |---|---|
-| `testkit/debugcon.*` | The console listener: `PING`, `RUN <test> k=v`, `EXIT`, `BADGELINK`, read through the USB-serial/JTAG **driver** (graceloader 2.4.0+ exports it). Emits a `READY` record every 2 s while idle, so the host can find the app without sending anything. |
-| `testkit/report.*` | The record format: `@@SR-<KIND>@@ <json> @@<crc32>@@`, one line, CRC'd so a line another task interleaved into it is dropped rather than believed. |
-| `testkit/devtest.*` | The two tests (`perf`, `shots`) and the runner that drives them. |
-| `testkit/profile.*` | Per-phase frame timing (`prof_begin`/`prof_end`), reported in each `PERF` record. The phase names are yours. |
-| `testkit/screenshot.*` | Framebuffer → PNG on the SD card, with a deflate *stored* stream so it needs 64 KB of PSRAM rather than a ~130 KB compressor in scarce internal RAM. |
-| `testkit/showtime.*` | The clock everything hangs off: real time, or fixed steps of 1/fps, or set outright. |
-| `tools/testrun.py` | The host side: connect, identify, refuse a stale build, run, collect, compare, write results. |
-| `tools/recover.py` | Get a wedged badge back. |
+| `assets/ledmatrix.bin` | The badge firmware, byte for byte, 29092 bytes. |
+| `main/hh2027/rv32.c` | The RV32IM interpreter: instructions, CSR/exception handling, the cycle count. |
+| `main/hh2027/ch643.c` | The chip: flash and RAM windows, GPIO and the button EXTI lines, the LEDPWM matrix, PFIC and IRQ delivery, the RCC reset path. |
+| `main/hh2027/badge.c` | Power-on, the flash image in and out, what mode/name/brightness the badge is in, and the pace governor. |
+| `main/hh2027/badge_view.c` | The screen: the starfish board, one dot per LED, the panel of text beside it. |
+| `main/hh2027/badge_layout.h` | The board geometry, generated -- see `tools/gen_badge_view.py`. |
+| `main/main.c` | The boundary between badge and Tanmatsu: keys, one frame of badge time per frame of screen, `badge.flash`, the debug console. |
+| `main/testkit/` | The template's test kit (console listener, records, PNG capture), wired to this app's own verbs. |
+| `tools/host/` | The same core without a screen: a soak runner and a tracing runner. |
 
-### Wiring it into an app
+## The badge's clock, and why frames are paced
 
-1. Add `main/testkit/*.c` to `APP_SOURCES`, and `main` to `APP_INCLUDES` (it is
-   there already). Set the app's paths and name while you are there:
+A frame here is 33 ms of *badge* time, which is what the badge asks its matrix
+for. `badge_pace()` then moves the interpreter's cycles-per-instruction until
+33 ms of badge time costs about 33 ms of wall time, so the emulated badge runs
+on its own clock instead of as fast as the interpreter can feed it. `STATUS`
+reports the value it settled on (`cpi`); `CPI <n>` on the console pins it,
+which is what makes `WAIT` count badge time rather than host time.
 
-   ```cmake
-   add_compile_definitions(SCREENSHOT_DIR="/sd/myapp")
-   # REPORT_PREFIX="SR" by default; change it only if two apps' logs mix,
-   # and pass the same to testrun.py with --prefix.
-   ```
+## Debug console
 
-2. Tell the kit how to address your content — one struct, five functions:
+`main/testkit/debugcon.c` reads newline commands from USB-serial/JTAG. Besides
+the kit's own `PING`/`EXIT`/`BADGELINK`, this app answers its own verbs, and
+records come back as `@@SR-<KIND>@@ <json> @@<crc32>@@`:
 
-   ```c
-   static devtest_content_t const CONTENT = {
-       .select    = level_select,     // play this one from its start; false if unknown
-       .duration  = level_duration,   // seconds, <= 0 for endless
-       .started   = level_started,    // show time at which it began
-       .name      = level_name,       // what is selected now
-       .shot_name = level_section,    // sub-section for per-shot stats, or ""
-   };
-   static devtest_config_t const TEST = {
-       .app = "tld.username.myapp", .shot_dir = "/sd/myapp/test", .content = &CONTENT,
-   };
-   ```
+| Command | What it does |
+|---|---|
+| `STATUS` | mode, state, running item, brightness, name, cycles, instructions, matrix rows, `cpi`, resets, standby, fault cause/pc. |
+| `WAIT <ms>` | run badge time in frame-sized slices. |
+| `SHOT <name>` | draw the current badge state and write `/sd/hh2027/test/<name>.png`. |
+| `KEY <1..4> <0\|1>` | press/release a badge button (1=A 2=C 3=B 4=D). |
+| `CPI <n>` | pin cycles per instruction; `0` hands control back to the governor. |
+| `RESET` / `SAVE` | power-cycle the badge / mirror its flash to the card now. |
+| `EXIT` | leave to the launcher. |
 
-3. Call it from the frame loop:
+`make emu-test` feeds `tools/emutests.txt`, one launch per line, `;` between
+that launch's commands; everything printed goes to `results/emulator/latest.log`
+and the shots to `$(EMU_SD)/hh2027/test/`.
 
-   ```c
-   on_init:    devtest_start(&TEST);
-   on_update:  showtime_frame(); devtest_update(); /* then advance your own content */
-   on_render:  /* draw the frame */ devtest_after_render(fb, rast_us);
-   per second: devtest_period(fps, frame_ms);
-   ```
+## Gotchas worth knowing
 
-An app without SynthEngine3D compiles the kit with `TESTKIT_NO_ENGINE`: it then
-reports timings and heap, and the primitive counts read zero.
-
-### The one precondition
-
-The `shots` test renders *chosen instants*: it sets the clock instead of running
-it. That is only meaningful if what you draw is a **pure function of
-`showtime_now()`** — same t, same picture. Get that right and a stored hash is a
-real regression test, a host-side checker can replay the same instant (see the
-engine's `docs/testing.md`), and a video export can render far slower than real
-time without changing a frame. An app that accumulates per-frame `dt`, or draws
-from unseeded randomness, can still use `perf`, but its shot hashes will wobble
-and the references mean nothing.
+* `pax_draw_thick_line()` is the one pax-gfx primitive that never calls
+  `pax_orient_det_vec2f()`, so on a rotated framebuffer (the Tanmatsu's,
+  `PAX_O_ROT_CW`) its output lands in unrotated physical space, 90 degrees off
+  from every line, rect, arc and glyph. `badge_view.c` draws the board outline
+  with `pax_draw_line()` for that reason.
+* The interpreter models the chip, not a niceness guarantee: the firmware's
+  `RCC_IRQHandler` does things a clean driver would not, and that is the
+  firmware's business. Do not "fix" it here.
+* One stray address the badge reads that this model does not answer,
+  `0x1FFFF7E8` (end of the boot ROM's information block), is logged and
+  ignored; it is a chip ID area the firmware pokes at.
+* The build's `include/` shadows libc headers, so host tools use
+  `-idirafter include`, never `-I include`.
 
 ## License
 
