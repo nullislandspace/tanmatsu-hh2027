@@ -22,6 +22,8 @@ tools/gen_layout.py in that repo generates the firmware's tables from.
 import json
 import math
 import os
+import shutil
+import subprocess
 import sys
 from collections import Counter
 
@@ -176,6 +178,10 @@ def main():
        table("hh_outline", "int16_t", [v for p in poly for v in p], 12),
        table("hh_button_xy", "int16_t", [v for p in buttons for v in p], 8))
 
+    formatter = shutil.which("clang-format")
+    if formatter:
+        h = subprocess.run([formatter, "-assume-filename", OUT], input=h,
+                           stdout=subprocess.PIPE, text=True, check=True).stdout
     with open(OUT, "w") as f:
         f.write(h)
     print("%s: %d slots, %d RGB LEDs, %d outline points, buttons %s"

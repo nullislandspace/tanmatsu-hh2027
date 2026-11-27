@@ -33,28 +33,32 @@ typedef struct {
     bool (*wfi_wakes)(rv32_t* cpu);
 } rv32_ops;
 
-typedef enum { RV32_RUN, RV32_HALT, RV32_FAULT } rv32_stop;
+typedef enum {
+    RV32_RUN,
+    RV32_HALT,
+    RV32_FAULT
+} rv32_stop;
 
 struct rv32 {
     uint32_t x[32];
     uint32_t pc;
     uint32_t mstatus, mtvec, mepc, mcause, mtval, mscratch;
 
-    rv32_window windows[4];
+    rv32_window     windows[4];
     const rv32_ops* ops;
 
-    uint64_t cycles;          // core cycles since reset: what SysTick counts
+    uint64_t cycles;  // core cycles since reset: what SysTick counts
     uint64_t insns;
     uint64_t next_irq_cycle;  // when to ask ops->irq_poll
     uint32_t cycles_per_insn;
 
-    bool halted;  // wfi: resume when the machine has something to do
-    bool faulted;
-    uint32_t fault_cause, fault_value;
+    bool        halted;  // wfi: resume when the machine has something to do
+    bool        faulted;
+    uint32_t    fault_cause, fault_value;
     const char* fault_text;
 };
 
 // Run until the cpu halts, faults, or `insns` instructions have run.
 rv32_stop rv32_run(rv32_t* cpu, uint64_t insns);
 // Take an interrupt or exception: cause has bit 31 set for an interrupt.
-void rv32_trap(rv32_t* cpu, uint32_t cause, uint32_t value);
+void      rv32_trap(rv32_t* cpu, uint32_t cause, uint32_t value);
