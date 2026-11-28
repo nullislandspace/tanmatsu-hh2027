@@ -25,7 +25,7 @@
 // =====================================================================
 
 #include <stdbool.h>
-#include "pax_gfx.h"
+#include "hh_raster.h"
 
 // Capture `fb` to the next free <SCREENSHOT_DIR>/shotNNN.png (see
 // screenshot.c; the app sets that directory). Returns
@@ -33,8 +33,8 @@
 // fails. A failed write leaves its truncated file on the card -- this
 // build's libc exports neither remove() nor unlink() -- so the error
 // names the file and says to delete it.
-bool screenshot_capture(pax_buf_t* fb);
+bool screenshot_capture(hh_fb_t const* fb);
 
 // Capture `fb` to exactly `path` (overwriting it). The directory must
 // exist. Same failure behaviour as screenshot_capture().
-bool screenshot_capture_to(pax_buf_t* fb, char const* path);
+bool screenshot_capture_to(hh_fb_t const* fb, char const* path);
