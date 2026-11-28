@@ -8,7 +8,18 @@
 #pragma once
 #include "badge.h"
 #include "ch643.h"
-#include "pax_gfx.h"
+#include "hh_raster.h"
 
-// Draw the whole screen into fb.
-void badge_view_draw(pax_buf_t* fb, const ch643_screen* screen, const badge_status* status, unsigned pressed);
+// Lay the screen out for fb and render the static picture into the back
+// buffer. Call it once, after fb's size, orientation and byte order are final.
+void badge_view_init(hh_fb_t const* fb);
+
+// Start a frame: queue the PPA copy that puts the static picture over the
+// whole of fb, and nothing else. Call it as early in the frame as possible --
+// the copy runs while the emulated core runs.
+void badge_view_blank(hh_fb_t* fb, const badge_status* status);
+
+// Finish the frame: wait for that copy, then ink what moved -- the cells this
+// scan lit and any button being held. If the copy is not available this redraws
+// the whole picture by hand instead.
+void badge_view_draw(hh_fb_t* fb, const ch643_screen* screen, unsigned pressed);

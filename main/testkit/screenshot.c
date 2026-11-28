@@ -81,7 +81,7 @@ static bool next_path(char* out, size_t out_len) {
     return false;
 }
 
-bool screenshot_capture(pax_buf_t* fb) {
+bool screenshot_capture(hh_fb_t const* fb) {
     char path[64];
     if (!next_path(path, sizeof(path))) {
         ESP_LOGE(TAG, "no free filename in " SHOT_DIR);
@@ -90,11 +90,11 @@ bool screenshot_capture(pax_buf_t* fb) {
     return screenshot_capture_to(fb, path);
 }
 
-bool screenshot_capture_to(pax_buf_t* fb, char const* path) {
+bool screenshot_capture_to(hh_fb_t const* fb, char const* path) {
     if (fb == NULL || path == NULL) return false;
 
-    int const w = (int)pax_buf_get_width(fb);
-    int const h = (int)pax_buf_get_height(fb);
+    int const w = fb->w;  // logical: the way the screen looks, not the way the buffer is laid out
+    int const h = fb->h;
     if (w <= 0 || h <= 0) return false;
 
     uint32_t const row_len = 1u + (uint32_t)w * 3u;  // filter byte + RGB triples
@@ -142,16 +142,16 @@ bool screenshot_capture_to(pax_buf_t* fb, char const* path) {
     uint32_t      fill  = 0;
 
     for (int y = 0; ok && y < h; y++) {
-        // Logical coordinates: pax_get_pixel undoes the panel rotation,
+        // Logical coordinates: hh_get goes through fb's orientation mapping,
         // so the file comes out the way the screen looks rather than the
         // way the framebuffer is laid out.
         uint8_t* p = buf + fill;
         *p++       = 0;  // filter type 0 (None)
         for (int x = 0; x < w; x++) {
-            pax_col_t const c = pax_get_pixel(fb, x, y);
-            *p++              = (uint8_t)(c >> 16);
-            *p++              = (uint8_t)(c >> 8);
-            *p++              = (uint8_t)c;
+            hh_col_t const c = hh_get(fb, x, y);
+            *p++             = (uint8_t)(c >> 16);
+            *p++             = (uint8_t)(c >> 8);
+            *p++             = (uint8_t)c;
         }
         fill += row_len;
 

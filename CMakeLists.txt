@@ -17,6 +17,7 @@ set(APP_SOURCES
     main/hh2027/badge.c
     main/hh2027/badge_view.c
     main/hh2027/ch643.c
+    main/hh2027/ppa_layer.c
     main/hh2027/rv32.c
 )
 
