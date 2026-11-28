@@ -295,6 +295,11 @@ apprepo: build
 	cp metadata/icon32.png $(APP_REPO_PATH)/icon32.png
 	cp metadata/icon64.png $(APP_REPO_PATH)/icon64.png
 	cp $(BUILD)/app.so $(APP_REPO_PATH)/app.so
+	# The badge's firmware travels with the app: metadata.json lists it in
+	# `assets`, so the installer copies it next to app.so, and the app reads
+	# it from there. Without it the repository copy boots into "ledmatrix.bin
+	# is missing beside app.so".
+	cp assets/ledmatrix.bin $(APP_REPO_PATH)/ledmatrix.bin
 	@echo "=== App repository updated at $(APP_REPO_PATH) ==="
 
 # Preparation
