@@ -39,6 +39,7 @@
 
 #ifdef HH_TESTKIT
 #include "debugcon.h"
+#include "hh_bench.h"
 #include "hh_symbols.h"
 #include "report.h"
 #include "screenshot.h"
@@ -470,7 +471,7 @@ static void mkdir_parents(char const* path) {
 // only queues a line it recognises, so it asks here before calling
 // console_line() with it.
 static bool console_handles(char const* line) {
-    static char const* const verbs[] = {"SHOT", "WAIT", "KEY", "CPI", "STATUS", "RESET", "SAVE"};
+    static char const* const verbs[] = {"SHOT", "WAIT", "KEY", "CPI", "STATUS", "RESET", "SAVE", "MEM", "BENCH"};
     for (unsigned i = 0; i < sizeof verbs / sizeof verbs[0]; i++) {
         size_t len = strlen(verbs[i]);
         if (strncmp(line, verbs[i], len) == 0 && (line[len] == '\0' || line[len] == ' ')) return true;
@@ -526,6 +527,15 @@ static bool console_line(char const* line) {
         ESP_LOGI(TAG, "badge power-cycled");
     } else if (strcmp(verb, "SAVE") == 0) {
         save_flash("console");
+    } else if (strcmp(verb, "MEM") == 0) {
+        // Where this app's memory ended up. The two pointers only main.c knows:
+        // the panel's own framebuffer and the firmware image.
+        hh_place const places[] = {{"fb0", s_fb_px[0]}, {"image", s_image}};
+        hh_bench_memory(places, sizeof places / sizeof places[0]);
+    } else if (strcmp(verb, "BENCH") == 0) {
+        // Blocks the loop for a couple of seconds: the badge stands still while
+        // the interpreter is being timed against three kinds of memory.
+        hh_bench_interp();
     } else {
         ESP_LOGW(TAG, "unknown command '%s'", verb);
     }

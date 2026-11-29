@@ -28,6 +28,9 @@ list(APPEND APP_SOURCES
     main/testkit/debugcon.c
     main/testkit/report.c
     main/testkit/screenshot.c
+    # Measurement, not emulation: the MEM and BENCH console verbs (main/hh2027/
+    # hh_bench.h). Built with the test kit because nothing in a frame uses it.
+    main/hh2027/hh_bench.c
 )
 add_compile_definitions(TESTKIT_NO_ENGINE HH_TESTKIT SCREENSHOT_DIR="/sd/hh2027/test")
 
@@ -59,6 +62,13 @@ target_compile_options(app_obj PRIVATE
     "SHELL:-include freertos/queue.h"
     "SHELL:-include freertos/event_groups.h"
 )
+
+# The interpreter and the chip model it calls run for ~96% of every frame, so
+# they are optimized for speed while the rest of the app keeps the template's
+# -Os. CMake puts source options after target options, so this -O2 is the one
+# that wins.
+set_source_files_properties(main/hh2027/rv32.c main/hh2027/ch643.c
+                            PROPERTIES COMPILE_OPTIONS "-O2")
 
 # SynthEngine3D, the 3D engine (https://github.com/nullislandspace/synthengine3D),
 # if this app has it. It is not part of the template: an app that wants 3D adds
