@@ -13,8 +13,10 @@
 #define CPI_MAX     64u
 #define CPI_DEFAULT 8u
 
-// Instructions per rv32_run call: long enough that the call overhead does not
-// matter, short enough that a runaway loop stays interruptible.
+// The most instructions one rv32_run call may take. The frame's budget is
+// normally smaller than this (see badge_run_ms); the cap is there for the
+// extreme cases, so a runaway loop stays interruptible and a cpi of 1 cannot
+// turn one frame into one enormous call.
 #define RUN_SLICE_INSNS 65536u
 
 // persist.c: two 512-byte records at PERSIST_FLASH_BASE (0x0800F400), so at
@@ -30,6 +32,7 @@
 #define FLASH_PAGE             256u
 
 static badge_status s;
+static uint32_t     s_cpi_q4;       // the governor's cpi, in 1/16ths (see badge_pace)
 static uint32_t     s_fixed_cpi;    // 0: the governor owns cycles_per_insn
 static uint32_t     s_slice_insns;  // what the last badge_run_ms really ran
 static bool         s_flash_seen;   // the badge's flash came from a file, not from nothing
@@ -77,18 +80,28 @@ static void seed_persist(void) {
     memcpy(ch643_flash() + PERSIST_OFFSET, rec, sizeof rec);
 }
 
+// The smoothed value lives in 1/16ths because cycles_per_insn, and with it the
+// number of instructions a frame may interpret, is a whole number. Smoothing an
+// integer cpi gets stuck: a target of 24.7 arrives as 24 and
+//     (23 * 3 + 24) / 4 == 23
+// so the governor sits at 23 forever, which is 1.5 fps and 7% of badge time on
+// a chip that has both. Keeping the fraction and rounding it once, here, lets
+// the applied value alternate 24 / 25 around the point the frames really need.
 static void apply_cpi(void) {
-    uint32_t cpi = s_fixed_cpi ? s_fixed_cpi : s.cpi;
-    if (cpi < CPI_MIN) cpi = CPI_MIN;
-    if (cpi > CPI_MAX) cpi = CPI_MAX;
+    uint32_t q4 = s_fixed_cpi ? s_fixed_cpi * 16u : s_cpi_q4;
+    if (q4 < CPI_MIN * 16u) q4 = CPI_MIN * 16u;
+    if (q4 > CPI_MAX * 16u) q4 = CPI_MAX * 16u;
+    uint32_t const cpi           = (q4 + 8u) / 16u;  // the nearest whole cycles_per_insn
     s.cpi                        = cpi;
     ch643_cpu()->cycles_per_insn = cpi;
 }
 
 static void start_running(uint32_t cpi, uint32_t resets) {
     memset(&s, 0, sizeof s);
-    s.cpi    = cpi;
-    s.resets = resets;
+    s.cpi         = cpi;
+    s.resets      = resets;
+    s_cpi_q4      = cpi * 16u;
+    s_slice_insns = 0;
     apply_cpi();
 }
 
@@ -134,7 +147,18 @@ bool badge_run_ms(uint32_t virtual_ms) {
             cpu->halted = false;  // the event is already there, so standby's WFE returns
         }
         if (cpu->cycles >= target) break;
-        ch643_run(RUN_SLICE_INSNS);
+        // Spend exactly the badge time that is left, not a fixed chunk of
+        // instructions. rv32_run charges cycles_per_insn for every instruction
+        // and nothing else charges cycles, so dividing the cycles still owed by
+        // that rate lands on the target instead of overshooting it by a whole
+        // chunk. Overshooting matters twice over: a frame gives the badge 1.5x
+        // the 33 ms it asked for, and badge_pace, which steers badge time and
+        // wall time together, then settles on a frame that costs twice what it
+        // should -- 15 fps on a chip that is good for 30.
+        uint64_t const left   = target - cpu->cycles;
+        uint64_t const cpi    = cpu->cycles_per_insn ? cpu->cycles_per_insn : 1;
+        uint64_t const budget = left / cpi + 1;
+        ch643_run(budget < RUN_SLICE_INSNS ? budget : RUN_SLICE_INSNS);
         if (cpu->faulted) {  // the firmware's own fault handler is spinning now
             s.faulted     = true;
             s.fault_cause = cpu->fault_cause;
@@ -158,10 +182,11 @@ void badge_pace(uint64_t wall_us, uint32_t fixed_cpi) {
     }
     // Badge time and wall time agree when the badge used 48 cycles per wall
     // microsecond, so that many cycles over what we really ran is the CPI.
-    uint64_t want = (wall_us * BADGE_CYCLES_PER_MS) / 1000u / s_slice_insns;
-    if (want < CPI_MIN) want = CPI_MIN;
-    if (want > CPI_MAX) want = CPI_MAX;
-    s.cpi = (s.cpi * 3 + (uint32_t)want) / 4;  // a noisy frame should not yank it
+    // Scaled by 16 first and rounded, so 24.72 stays 395 rather than 24.
+    uint64_t want_q4 = (wall_us * BADGE_CYCLES_PER_MS * 16u + s_slice_insns / 2u) / 1000u / s_slice_insns;
+    if (want_q4 < CPI_MIN * 16u) want_q4 = CPI_MIN * 16u;
+    if (want_q4 > CPI_MAX * 16u) want_q4 = CPI_MAX * 16u;
+    s_cpi_q4 = (s_cpi_q4 * 3u + (uint32_t)want_q4 + 2u) / 4u;  // a noisy frame should not yank it
     apply_cpi();
 }
 

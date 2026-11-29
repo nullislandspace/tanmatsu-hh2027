@@ -1,6 +1,7 @@
 // RV32IMAC + Zicsr, opcode by opcode. See rv32.h for the machine model this
 // interpreter is written for.
 #include "rv32.h"
+#include <string.h>
 
 // --- field helpers ---------------------------------------------------------
 
@@ -15,43 +16,96 @@ static inline uint32_t bit(unsigned v, unsigned i) {
     return (v >> i) & 1u;
 }
 
+// Immediates, read straight out of an instruction. Only the cases that need
+// one compute it: the run loop used to decode all four for every instruction.
+static inline int32_t imm_i_of(uint32_t insn) {
+    return (int32_t)insn >> 20;
+}
+static inline int32_t imm_s_of(uint32_t insn) {  // S-type: imm[11:5] is insn[31:25], bit 31 is the sign
+    return sext(bits(insn, 31, 25) << 5 | bits(insn, 11, 7), 12);
+}
+static inline int32_t imm_b_of(uint32_t insn) {
+    return sext(bit(insn, 31) << 12 | bits(insn, 30, 25) << 5 | bits(insn, 11, 8) << 1 | bit(insn, 7) << 11, 13);
+}
+static inline int32_t imm_j_of(uint32_t insn) {
+    return sext(bit(insn, 31) << 20 | bits(insn, 30, 21) << 1 | bit(insn, 20) << 11 | bits(insn, 19, 12) << 12, 21);
+}
+
 // --- guest memory ----------------------------------------------------------
 
-static inline uint8_t* window_at(rv32_t* cpu, uint32_t addr, unsigned len) {
+// Guest memory is a flat map of windows. map_at answers with the host pointer
+// for a range, or 0 when the address is not emulated memory at all.
+static inline uint8_t* map_at(const rv32_window* map, uint32_t addr, unsigned len) {
     for (unsigned i = 0; i < 4; i++) {
-        const rv32_window* w = &cpu->windows[i];
+        const rv32_window* w = &map[i];
         if (!w->host) continue;
         if (addr >= w->addr && addr - w->addr + len <= w->size) return w->host + (addr - w->addr);
     }
     return 0;
 }
 
-static bool mem_load(rv32_t* cpu, uint32_t addr, unsigned size, uint32_t* out) {
-    uint8_t* p = window_at(cpu, addr, size);
-    if (p) {
-        uint32_t v = 0;
-        for (unsigned i = 0; i < size; i++) v |= (uint32_t)p[i] << (8 * i);
-        *out = sext(v, size * 8);  // loads sign-extend; callers mask where not
-        return true;
+// A windowed access is one load or one store, not a byte at a time: the P4 does
+// unaligned accesses itself, and the guest's are all over the place. size is 1,
+// 2 or 4; windowed loads sign-extend, callers mask where they must not.
+static inline bool map_load(const rv32_window* map, uint32_t addr, unsigned size, uint32_t* out) {
+    uint8_t* p = map_at(map, addr, size);
+    if (!p) return false;
+    switch (size) {
+        case 1:
+            *out = (uint32_t)(int32_t)(int8_t)p[0];
+            break;
+        case 2: {
+            uint16_t half;
+            memcpy(&half, p, sizeof half);
+            *out = (uint32_t)(int32_t)(int16_t)half;
+            break;
+        }
+        case 4:
+            memcpy(out, p, sizeof(uint32_t));
+            break;
+        default:
+            return false;
     }
-    if (cpu->ops->mmio_read) {
-        *out = sext(cpu->ops->mmio_read(addr, size), size * 8);
+    return true;
+}
+
+static inline bool map_store(const rv32_window* map, uint32_t addr, unsigned size, uint32_t value) {
+    uint8_t* p = map_at(map, addr, size);
+    if (!p) return false;
+    switch (size) {
+        case 1:
+            p[0] = (uint8_t)value;
+            break;
+        case 2: {
+            uint16_t half = (uint16_t)value;
+            memcpy(p, &half, sizeof half);
+            break;
+        }
+        case 4:
+            memcpy(p, &value, sizeof value);
+            break;
+        default:
+            return false;
+    }
+    return true;
+}
+
+// Emulated memory, or a peripheral: every access the interpreter makes goes
+// through one of these two, with the map and the peripheral table in hand. The
+// run loop has its own copy of both; mem_load is what the paths outside the
+// loop (the trap vector fetch) use, straight off the cpu.
+static inline bool access_load(const rv32_window* map, const rv32_ops* ops, uint32_t addr, unsigned size,
+                               uint32_t* out) {
+    if (map_load(map, addr, size, out)) return true;
+    if (ops->mmio_read) {
+        *out = sext(ops->mmio_read(addr, size), size * 8);
         return true;
     }
     return false;
 }
 
-static bool mem_store(rv32_t* cpu, uint32_t addr, unsigned size, uint32_t value) {
-    uint8_t* p = window_at(cpu, addr, size);
-    if (p) {
-        for (unsigned i = 0; i < size; i++) p[i] = (uint8_t)(value >> (8 * i));
-        return true;
-    }
-    if (cpu->ops->mmio_write) {
-        cpu->ops->mmio_write(addr, size, value);
-        return true;
-    }
-    return false;
+static bool mem_load(rv32_t* cpu, uint32_t addr, unsigned size, uint32_t* out) {
+    return access_load(cpu->windows, cpu->ops, addr, size, out);
 }
 
 // --- RV32C expander --------------------------------------------------------
@@ -307,143 +361,219 @@ static void fail(rv32_t* cpu, uint32_t faulting_pc, uint32_t cause, uint32_t val
 static const unsigned load_size[8] = {1, 2, 4, 0, 1, 2, 4, 0};
 
 rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
-    for (uint64_t n = 0; n < insns; n++) {
-        if (cpu->halted) return RV32_HALT;
+    // The loop keeps the machine in locals: the register file, pc, the memory
+    // map, the cycle counter and the instruction count all live in host
+    // registers and are written back to the cpu only when something outside the
+    // loop has to see them or change them (a peripheral callback, a trap, a
+    // halt). `ip` is the address of the instruction being executed and `pc` the
+    // address of the next one, which is what a fault has to report.
+    if (cpu->halted) return RV32_HALT;
 
-        // Interrupts land on instruction boundaries: the instruction at cpu->pc
-        // has not run yet, so mepc = cpu->pc makes mret resume exactly at it.
-        // Checking this after advancing cpu->pc would silently eat one
-        // instruction per interrupt, which corrupted a CRC mid-loop.
-        if (cpu->cycles >= cpu->next_irq_cycle) {
-            uint32_t cause = cpu->ops->irq_poll ? cpu->ops->irq_poll(cpu) : 0;
+    uint32_t* const x   = cpu->x;
+    // The windows are set up by the machine, never by an instruction, so a
+    // private copy of them is exact.
+    const rv32_ops* ops = cpu->ops;
+    rv32_window     map[4];
+    memcpy(map, cpu->windows, sizeof map);
+
+    uint32_t       pc       = cpu->pc;
+    uint64_t       cycles   = cpu->cycles;
+    uint64_t       nin      = 0;  // instructions run since the last write-back
+    uint64_t       next_irq = cpu->next_irq_cycle;
+    const uint32_t cpi      = cpu->cycles_per_insn;
+
+    // clang-format off
+// FLUSH and REFRESH are comma expressions, not statement blocks: a peripheral
+// access has to publish the locals *before* the callback runs, and the machine
+// reads cpu->cycles (SysTick's counter, the row-scan and TIM2 schedules) and
+// cpu->pc from inside that callback. Left in registers they would read stale.
+#define FLUSH()                                                        \
+    (cpu->pc = pc, cpu->cycles = cycles, cpu->insns += nin, nin = 0,  \
+     cpu->next_irq_cycle = next_irq, (void)0)
+#define REFRESH()                                                      \
+    (pc = cpu->pc, cycles = cpu->cycles, next_irq = cpu->next_irq_cycle, \
+     memcpy(map, cpu->windows, sizeof map), (void)0)
+// A windowed access needs no callback; a peripheral one does, so it is charged
+// through FLUSH/REFRESH around the read or write.
+#define PERIPH_LOAD(addr, size, out)                                                    \
+    (FLUSH(), ops->mmio_read ? (*out = sext(ops->mmio_read((addr), (size)), (size) * 8), \
+                                cycles = cpu->cycles, next_irq = cpu->next_irq_cycle, true) \
+                             : false)
+#define G_LOAD(addr, size, out) (map_load(map, (addr), (size), (out)) || PERIPH_LOAD((addr), (size), (out)))
+#define G_STORE(addr, size, value)                                                      \
+    (map_store(map, (addr), (size), (value)) ||                                         \
+     (FLUSH(), ops->mmio_write ? (ops->mmio_write((addr), (size), (value)),            \
+                                  cycles = cpu->cycles, next_irq = cpu->next_irq_cycle, true) \
+                               : false))
+#define TRAP_AT(ip, cause, value)     \
+    (FLUSH(), fail(cpu, (ip), (cause), (value)), REFRESH(), (void)0)
+    // clang-format on
+
+    for (uint64_t n = 0; n < insns; n++) {
+        uint32_t ip = pc;
+
+        // Interrupts land on instruction boundaries: the instruction at pc has
+        // not run yet, so mepc = pc makes mret resume exactly at it. Checking
+        // this after advancing pc would silently eat one instruction per
+        // interrupt, which corrupted a CRC mid-loop.
+        if (cycles >= next_irq) {
+            FLUSH();
+            uint32_t cause = ops->irq_poll ? ops->irq_poll(cpu) : 0;
             if (cause) {
                 rv32_trap(cpu, cause, 0);
+                REFRESH();
                 continue;
             }
+            // Nothing to take, so the instruction at pc runs after all: irq_poll
+            // only moved the deadline, which is the one thing to pick up here.
+            // Ending this iteration instead would burn part of the slice's
+            // instruction budget on polling and let the row scan drift against
+            // the core's own clock.
+            next_irq = cpu->next_irq_cycle;
         }
 
-        uint32_t pc = cpu->pc;
-        uint32_t insn, half;
-        unsigned ilen = 2;
-        if (!mem_load(cpu, pc, 2, &half)) {
-            fail(cpu, pc, 1, pc);
-            continue;
-        }
-        if ((half & 3u) == 3u) {
-            // A 32-bit instruction may sit at pc % 4 == 2 when the one before
-            // it was compressed - binutils does exactly that in this firmware
-            // (0x2678 c.lui then 0x267a addi), and the core fetches it fine.
-            if (!mem_load(cpu, pc, 4, &insn)) {
-                fail(cpu, pc, 1, pc);
-                continue;
+        // Fetch. The common case is one 4-byte read out of a window, which
+        // covers a full instruction and, for a compressed one, the halfword
+        // that has to be looked at anyway.
+        uint32_t insn, half, ilen;
+        uint8_t* f = map_at(map, ip, 4);
+        if (f) {
+            uint32_t word;
+            memcpy(&word, f, sizeof word);
+            half = word & 0xffffu;
+            if ((half & 3u) == 3u) {
+                insn = word;
+                ilen = 4;
+            } else {
+                insn = rv32_expand_c(half);
+                if (insn == C_ILLEGAL) {
+                    TRAP_AT(ip, 2, half);
+                    continue;
+                }
+                ilen = 2;
             }
-            ilen = 4;
         } else {
-            insn = rv32_expand_c(half & 0xffffu);
-            if (insn == C_ILLEGAL) {
-                fail(cpu, pc, 2, half);
+            // Not flat emulated memory, or an instruction that would run off
+            // the end of a window: halfword at a time, peripherals included.
+            if (!G_LOAD(ip, 2, &half)) {
+                TRAP_AT(ip, 1, ip);
                 continue;
+            }
+            if ((half & 3u) == 3u) {
+                // A 32-bit instruction may sit at pc % 4 == 2 when the one
+                // before it was compressed - binutils does exactly that in this
+                // firmware (0x2678 c.lui then 0x267a addi), and the core
+                // fetches it fine.
+                if (!G_LOAD(ip, 4, &insn)) {
+                    TRAP_AT(ip, 1, ip);
+                    continue;
+                }
+                ilen = 4;
+            } else {
+                insn = rv32_expand_c(half & 0xffffu);
+                if (insn == C_ILLEGAL) {
+                    TRAP_AT(ip, 2, half);
+                    continue;
+                }
+                ilen = 2;
             }
         }
 
-        cpu->pc = pc + ilen;
-        cpu->insns++;
-        cpu->cycles += cpu->cycles_per_insn;
+        pc = ip + ilen;
+        nin++;
+        cycles += cpi;
 
-        uint32_t rd = bits(insn, 11, 7), rs1 = bits(insn, 19, 15), rs2 = bits(insn, 24, 20), f3 = bits(insn, 14, 12),
-                 f7 = bits(insn, 31, 25), zimm = bits(insn, 31, 20), shamt = bits(insn, 24, 20);
-        int32_t  imm_i = (int32_t)insn >> 20;
-        // S-type: imm[11:5] is insn[31:25] - bit 31 is the sign bit, so it has
-        // to be part of the field, not just insn[30:25].
-        int32_t  imm_s = sext(bits(insn, 31, 25) << 5 | bits(insn, 11, 7), 12);
-        int32_t  imm_b =
-            sext(bit(insn, 31) << 12 | bits(insn, 30, 25) << 5 | bits(insn, 11, 8) << 1 | bit(insn, 7) << 11, 13);
-        int32_t imm_j =
-            sext(bit(insn, 31) << 20 | bits(insn, 30, 21) << 1 | bit(insn, 20) << 11 | bits(insn, 19, 12) << 12, 21);
-        // LUI/AUIPC take the 20-bit upper immediate, which is the instruction
-        // with its low 12 bits cleared - sign extension comes for free.
-        uint32_t imm_u = insn & 0xfffff000u;
+        // rs2 doubles as the shift amount: both are insn[24:20]. The other
+        // fields and the remaining immediates are read by the cases that have
+        // one, not here.
+        uint32_t rd = bits(insn, 11, 7), rs1 = bits(insn, 19, 15), rs2 = bits(insn, 24, 20), f3 = bits(insn, 14, 12);
+        int32_t  imm_i = imm_i_of(insn);  // OP-IMM, LOAD, JALR
         uint32_t a, b, v;
 
         switch (insn & 0x7fu) {
             case 0x37:
-                if (rd) cpu->x[rd] = imm_u;
+                // LUI: the upper immediate is the instruction with its low 12
+                // bits cleared, so sign extension comes for free.
+                if (rd) x[rd] = insn & 0xfffff000u;
                 continue;  // LUI
             case 0x17:
-                if (rd) cpu->x[rd] = pc + imm_u;
+                if (rd) x[rd] = ip + (insn & 0xfffff000u);
                 continue;  // AUIPC
 
             case 0x13:  // OP-IMM
-                a = cpu->x[rs1];
+                a = x[rs1];
                 switch (f3) {
                     case 0:
-                        if (rd) cpu->x[rd] = a + (uint32_t)imm_i;
+                        if (rd) x[rd] = a + (uint32_t)imm_i;
                         break;
                     case 1:
-                        if (f7) {
-                            fail(cpu, pc, 2, insn);
+                        // SLLI: insn[31:25] has to be zero apart from a shamt[5]
+                        // that this core does not have.
+                        if (bits(insn, 31, 25)) {
+                            TRAP_AT(ip, 2, insn);
                             break;
                         }
-                        if (rd) cpu->x[rd] = a << (shamt & 0x1f);
+                        if (rd) x[rd] = a << (rs2 & 0x1f);
                         break;
                     case 2:
-                        if (rd) cpu->x[rd] = (uint32_t)((int32_t)a < imm_i);
+                        if (rd) x[rd] = (uint32_t)((int32_t)a < imm_i);
                         break;
                     case 3:
-                        if (rd) cpu->x[rd] = a < (uint32_t)imm_i;
+                        if (rd) x[rd] = a < (uint32_t)imm_i;
                         break;
                     case 4:
-                        if (rd) cpu->x[rd] = a ^ (uint32_t)imm_i;
+                        if (rd) x[rd] = a ^ (uint32_t)imm_i;
                         break;
                     case 5:
+                        uint32_t f7 = bits(insn, 31, 25);  // 0 = srl, 0x20 = sra
                         if (f7 != 0 && f7 != 0x20) {
-                            fail(cpu, pc, 2, insn);
+                            TRAP_AT(ip, 2, insn);
                             break;
                         }
-                        if (rd) cpu->x[rd] = f7 ? (uint32_t)((int32_t)a >> (shamt & 0x1f)) : (a >> (shamt & 0x1f));
+                        if (rd) x[rd] = f7 ? (uint32_t)((int32_t)a >> (rs2 & 0x1f)) : (a >> (rs2 & 0x1f));
                         break;
                     case 6:
-                        if (rd) cpu->x[rd] = a | (uint32_t)imm_i;
+                        if (rd) x[rd] = a | (uint32_t)imm_i;
                         break;
                     default:
-                        if (rd) cpu->x[rd] = a & (uint32_t)imm_i;
+                        if (rd) x[rd] = a & (uint32_t)imm_i;
                         break;
                 }
                 continue;
 
             case 0x03: {  // LOAD
-                uint32_t addr = cpu->x[rs1] + (uint32_t)imm_i;
+                uint32_t addr = x[rs1] + (uint32_t)imm_i;
                 unsigned size = load_size[f3];
                 if (!size) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
-                if (!mem_load(cpu, addr, size, &v)) {
-                    fail(cpu, pc, 5, addr);
+                if (!G_LOAD(addr, size, &v)) {
+                    TRAP_AT(ip, 5, addr);
                     continue;
                 }
                 if (f3 >= 4) v &= size == 4 ? 0xffffffffu : (1u << (8 * size)) - 1;  // lbu/lhu/lwu
-                if (rd) cpu->x[rd] = v;
+                if (rd) x[rd] = v;
                 continue;
             }
 
             case 0x23: {  // STORE
-                uint32_t addr = cpu->x[rs1] + (uint32_t)imm_s;
+                uint32_t addr = x[rs1] + (uint32_t)imm_s_of(insn);
                 if (f3 > 2) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
-                if (!mem_store(cpu, addr, 1u << f3, cpu->x[rs2])) fail(cpu, pc, 7, addr);
+                if (!G_STORE(addr, 1u << f3, x[rs2])) TRAP_AT(ip, 7, addr);
                 continue;
             }
 
             case 0x63: {  // BRANCH
                 if (f3 == 2 || f3 == 3) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
-                a = cpu->x[rs1];
-                b = cpu->x[rs2];
+                a = x[rs1];
+                b = x[rs2];
                 bool take;
                 switch (f3) {
                     case 0:
@@ -465,28 +595,29 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                         take = a >= b;
                         break;
                 }
-                if (take) cpu->pc = pc + (uint32_t)imm_b;
+                if (take) pc = ip + (uint32_t)imm_b_of(insn);
                 continue;
             }
 
             case 0x6f:  // JAL
-                if (rd) cpu->x[rd] = pc + ilen;
-                cpu->pc = pc + (uint32_t)imm_j;
+                if (rd) x[rd] = ip + ilen;
+                pc = ip + (uint32_t)imm_j_of(insn);
                 continue;
 
             case 0x67:  // JALR
                 if (f3) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
-                a = cpu->x[rs1];
-                if (rd) cpu->x[rd] = (pc + ilen) & ~1u;
-                cpu->pc = (a + (uint32_t)imm_i) & ~1u;
+                a = x[rs1];
+                if (rd) x[rd] = (ip + ilen) & ~1u;
+                pc = (a + (uint32_t)imm_i) & ~1u;
                 continue;
 
             case 0x33: {  // OP-REG
-                a = cpu->x[rs1];
-                b = cpu->x[rs2];
+                a           = x[rs1];
+                b           = x[rs2];
+                uint32_t f7 = bits(insn, 31, 25);
                 if (f7 == 1) {  // MUL/DIV/REM
                     if (b) {
                         switch (f3) {
@@ -518,11 +649,11 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                     } else {
                         v = (f3 == 4 || f3 == 6) ? a : 0xffffffffu;
                     }
-                    if (rd) cpu->x[rd] = v;
+                    if (rd) x[rd] = v;
                     continue;
                 }
                 if (f7 != 0 && f7 != 0x20) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
                 switch (f3) {
@@ -551,7 +682,7 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                         v = a & b;
                         break;
                 }
-                if (rd) cpu->x[rd] = v;
+                if (rd) x[rd] = v;
                 continue;
             }
 
@@ -559,25 +690,30 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                 continue;  // FENCE / FENCE.I: nothing to order
 
             case 0x73: {  // SYSTEM
+                uint32_t zimm = bits(insn, 31, 20);
                 if (f3 == 0) {
                     // These four are named by imm[31:20], which is zimm: ECALL
                     // 0x000, EBREAK 0x001, WFI 0x102, MRET 0x302.
                     if (zimm == 0x000) {  // ECALL: the firmware has no ecall path
-                        fail(cpu, pc, 11, 0);
+                        TRAP_AT(ip, 11, 0);
                     } else if (zimm == 0x001) {  // EBREAK
-                        fail(cpu, pc, 1, 0);
+                        TRAP_AT(ip, 1, 0);
                     } else if (zimm == 0x102) {  // WFI
-                        if (cpu->ops->wfi_wakes && cpu->ops->wfi_wakes(cpu)) continue;
-                        cpu->pc     = pc;  // resume at the WFI itself
+                        if (ops->wfi_wakes && ops->wfi_wakes(cpu)) {
+                            REFRESH();
+                            continue;
+                        }
+                        pc = ip;  // resume at the WFI itself
+                        FLUSH();
                         cpu->halted = true;
                         return RV32_HALT;
                     } else if (zimm == 0x302) {  // MRET
-                        cpu->pc      = cpu->mepc;
+                        pc           = cpu->mepc;
                         uint32_t m   = cpu->mstatus;
                         cpu->mstatus = (m & ~(HH_MSTATUS_MIE | HH_MSTATUS_MPIE | HH_MSTATUS_MPP)) |
                                        ((m & HH_MSTATUS_MPIE) >> 4) | HH_MSTATUS_MPIE | HH_MSTATUS_MPP;
                     } else {
-                        fail(cpu, pc, 2, insn);
+                        TRAP_AT(ip, 2, insn);
                     }
                     continue;
                 }
@@ -585,10 +721,10 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                 // one hole in the encoding. FENCE.I is not here at all, it is
                 // opcode 0x0f.
                 if (f3 == 4) {
-                    fail(cpu, pc, 2, insn);
+                    TRAP_AT(ip, 2, insn);
                     continue;
                 }
-                uint32_t old = csr_read(cpu, zimm), src = (f3 >= 5) ? zimm : cpu->x[rs1];
+                uint32_t old = csr_read(cpu, zimm), src = (f3 >= 5) ? zimm : x[rs1];
                 bool     wr = true;
                 if (f3 == 2 && rs1 == 0) wr = false;  // CSRRS x0: read-only
                 if (f3 == 3 && rs1 == 0) wr = false;  // CSRRC x0
@@ -602,14 +738,19 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                     else
                         csr_write(cpu, zimm, old & ~src);
                 }
-                if (rd) cpu->x[rd] = old;
+                if (rd) x[rd] = old;
                 continue;
             }
 
             default:
-                fail(cpu, pc, 2, insn);
+                TRAP_AT(ip, 2, insn);
                 continue;
         }
     }
+    FLUSH();
     return cpu->halted ? RV32_HALT : RV32_RUN;
 }
+
+#undef FLUSH
+#undef REFRESH
+#undef TRAP_AT
