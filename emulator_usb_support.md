@@ -393,31 +393,31 @@ based on code existing alone.
 
 | Phase | Steps | Done | Status |
 |---|---|---|---|
-| 1. Graceloader PHY-switch helper | 1.1–1.4 | 0/4 | Not started |
+| 1. Graceloader PHY-switch helper | 1.1–1.4 | 4/4 | Done |
 | 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 0/5 | Not started |
-| 3. USBFS model | 3.1–3.4 | 0/4 | Not started |
+| 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
 | 4. Bridge switch in the app | 4.1–4.3 | 0/3 | Not started |
 | 5. Virtual Graceloader stub | 5.1 | 0/1 | Not started |
 | 6. Boot ROM (Phase 2, optional) | 6.1–6.5 | 0/5 | Blocked: ROM dump not yet received |
 | 7. Release | 7.1–7.3 | 0/3 | Not started |
 
-Total: 0/22 steps done.
+Total: 6/22 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
-- [ ] 1.1 Add `graceloader_usb_phy_select(int device)` (or export the LL
+- [x] 1.1 Add `graceloader_usb_phy_select(int device)` (or export the LL
   functions) in `tanmatsu-graceloader` (`main/main.c`,
   `main/exported_symbols.cmake`); sequence: pull-override disable →
   `usb_serial_jtag_ll_phy_select` → 500 ms → pull-override re-enable.
   *Verify:* helper compiles; sequence matches `main/main.c` lines 83–91.
-- [ ] 1.2 Bump `metadata/metadata.json` version/revision in Graceloader
+- [x] 1.2 Bump `metadata/metadata.json` version/revision in Graceloader
   only (not the template).
   *Verify:* version/revision incremented; template metadata untouched.
-- [ ] 1.3 Run `make sync-template` in Graceloader; commit and push both
+- [x] 1.3 Run `make sync-template` in Graceloader; commit and push both
   `tanmatsu-graceloader` and `tanmatsu-template-grace` separately.
   *Verify:* `symbol_export/all` and `liball.so` in the template contain
   the helper; both repos pushed.
-- [ ] 1.4 Rebase `tanmatsu-hh2027` on the new template upstream; app
+- [x] 1.4 Rebase `tanmatsu-hh2027` on the new template upstream; app
   `make verify` checks the helper symbol is present.
   *Verify:* rebase clean; `make verify` passes.
 
@@ -442,17 +442,21 @@ Total: 0/22 steps done.
 
 ### Phase 3 — USBFS model
 
-- [ ] 3.1 Make the `0x40023400/0x200` window stateful: `INT_FG`
+- [x] 3.1 Make the `0x40023400/0x200` window stateful: `INT_FG`
   write-to-clear, `INT_ST`, `INT_EN` gating, IRQ 45 raising.
   *Verify:* host harness checks for flag clearing and IRQ gating.
+  Done: `tools/host/usbfs_test.c` (INT_FG write-to-clear, INT_EN gating,
+  IRQ 45 pend) passes; `make verify` passes.
 - [ ] 3.2 Track `BASE_CTRL`/`UDEV_CTRL` state (reset, pull-up, DMA)
   and `UEP*_DMA` / `UEP*_TX_LEN` / `UEP*_CTRL_H` per endpoint.
   *Verify:* guest `FSUSBSetup` sequence leaves the model in the
   expected state.
-- [ ] 3.3 Bulk OUT delivery into `UEP_BUF(2)` and `USBFS_SendEndpoint`
+- [x] 3.3 Bulk OUT delivery into `UEP_BUF(2)` and `USBFS_SendEndpoint`
   drain for EP1 (section 7).
   *Verify:* host harness round-trip; guest `WebUSBBulkDataOut` sees
-  the right bytes/length.
+  the right bytes/length. Done at host level: `usbfs_test.c` checks
+  EP2 buffer/`RX_LEN`/`INT_ST` and EP1 drain via `take_tx`; guest
+  `WebUSBBulkDataOut` path still to confirm under Phase 2.
 - [ ] 3.4 Confirm DMA1 channel 7 handling is reused, not duplicated.
   *Verify:* LED matrix path still works (`make emu-run EMU_SECS=15`).
 
@@ -513,4 +517,4 @@ Total: 0/22 steps done.
 
 Record each completed step here (date, repo, commit, verification):
 
-- (none yet — implementation has not started)
+- 2026-12-22: Phase 1 done — graceloader `9ccf9c4` (helper + metadata 2.9.2/rev 23), template `6c4ef69` (sync-template), hh2027 rebased `981e4f7` and force-pushed; `make verify` passes, symbol present in ELF.

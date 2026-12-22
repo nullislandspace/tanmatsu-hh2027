@@ -30,6 +30,31 @@
 #define RCC_BASE     0x40021000u
 #define FPEC_BASE    0x40022000u
 #define USBFS_BASE   0x40023400u
+// USBFS (USBFS_TypeDef offsets): BASE_CTRL 0, UDEV_CTRL 1, INT_EN 2,
+// DEV_ADDR 3, INT_FG 6 (write-to-clear; read = INT_FG | INT_ST),
+// INT_ST 7, RX_LEN 8 (u16), UEP*_DMA 0x10+4*ep, UEP*_TLEN 0x20+4*ep,
+// UEP*_CTRL_H 0x22+4*ep. FG bits: BUS_RST 0x01, TRANSFER 0x02,
+// SUSPEND 0x04. INT_ST bits: token 3<<12 (OUT 0, IN 2), ep 0xf<<8,
+// TOG_OK 1<<14. INT_EN: BUS_RST 0x01, TRANSFER 0x02, SUSPEND 0x04.
+#define USBFS_INT_FG_OFF   6u
+#define USBFS_INT_ST_OFF   7u
+#define USBFS_RX_LEN_OFF   8u
+#define USBFS_INT_EN_OFF   2u
+#define USBFS_BASE_CTRL_OFF 0u
+#define USBFS_UIF_BUS_RST  0x01u
+#define USBFS_UIF_TRANSFER  0x02u
+#define USBFS_UIF_SUSPEND  0x04u
+#define USBFS_UIE_BUS_RST  0x01u
+#define USBFS_UIE_TRANSFER  0x02u
+#define USBFS_UIE_SUSPEND  0x04u
+#define USBFS_TOKEN_IN     0x02u
+#define USBFS_TOG_OK      (1u << 14)
+#define USBFS_UEP_T_RES_ACK 0u
+#define USBFS_UEP_T_RES_MASK 0x03u
+#define USBFS_RESET_SIE   0x04u
+#define USBFS_CLR_ALL     0x02u
+#define USBFS_EP_MAX      8
+#define USBFS_EP_BUF_MAX  64
 #define LEDPWM_BASE  0x40026800u
 #define PFIC_BASE    0xE000E000u
 #define SYSTICK_BASE 0xE000F000u
@@ -133,6 +158,16 @@ typedef struct {
     uint32_t ctlr, sr, cmpl, cmph;
 } systick_t;
 
+typedef struct {
+    uint8_t  reg[0x200];        // stored register values (INT_FG/INT_ST/RX_LEN are virtual)
+    uint16_t intfg;             // interrupt flags (low byte)
+    uint16_t intst;             // interrupt status: token/ep/tog bits (high byte of combined read)
+    uint16_t rx_len;           // last bulk OUT length
+    uint8_t  tx_buf[USBFS_EP_MAX][USBFS_EP_BUF_MAX];  // drained IN data per endpoint
+    uint16_t tx_len[USBFS_EP_MAX];
+    bool     tx_ready[USBFS_EP_MAX];
+} usbfs_t;
+
 // Anything not modelled: a small write-then-read-back register file, so an
 // unexpected peripheral access behaves like a slow one rather than faulting.
 #define STRAY_SLOTS 64
@@ -159,6 +194,7 @@ static struct {
     systick_t    systick;
     stray_t      stray;
 
+    usbfs_t      usbfs;
     uint8_t      regfile[0x1100];
     ch643_screen screen;
     uint64_t     next_row_cycle;
@@ -184,7 +220,6 @@ static const struct {
     {0x40020000, 0x100, 0x0880},  // DMA1 and its channels (channel 7 is modelled)
     {0x40021000, 0x40, 0x0980},   // RCC
     {0x40023000, 0x100, 0x09c0},  // CRC
-    {0x40023400, 0x200, 0x0ac0},  // USBFS
     {0x40023800, 0x40, 0x0cc0},   // EXTEN
     {0x40026000, 0x100, 0x0d00},  // OPA
     {0x40026400, 0x100, 0x0e00},  // AWU
@@ -774,6 +809,74 @@ static void dmd_write(uint32_t off, unsigned size, uint32_t value) {
     for (unsigned i = 0; i < got && m.debug_len < sizeof m.debug; i++) m.debug[m.debug_len++] = buf[i];
 }
 
+// --- USBFS -----------------------------------------------------------------
+
+// Endpoint DMA value -> guest RAM pointer (handles both full 0x2000xxxx
+// addresses and RAM-base-relative offsets).
+static uint8_t* usbfs_ep_buf(unsigned ep) {
+    if (ep >= USBFS_EP_MAX) return 0;
+    uint32_t dma = word_at(m.usbfs.reg, 0x10 + ep * 4, 4);
+    uint32_t addr = dma >= 0x20000000u ? dma : 0x20000000u + dma;
+    return ram_at(addr, 1);
+}
+
+static bool usbfs_int_enabled(uint16_t fg_bits) {
+    uint8_t en = m.usbfs.reg[USBFS_INT_EN_OFF];
+    if ((fg_bits & USBFS_UIF_TRANSFER) && (en & USBFS_UIE_TRANSFER)) return true;
+    if ((fg_bits & USBFS_UIF_BUS_RST) && (en & USBFS_UIE_BUS_RST)) return true;
+    if ((fg_bits & USBFS_UIF_SUSPEND) && (en & USBFS_UIE_SUSPEND)) return true;
+    return false;
+}
+
+static uint32_t usbfs_read(uint32_t off, unsigned size) {
+    if (off == USBFS_INT_FG_OFF && size >= 2)
+        return (uint32_t)m.usbfs.intfg | ((uint32_t)m.usbfs.intst << 8);
+    if (off == USBFS_INT_FG_OFF)
+        return m.usbfs.intfg & mask_for(size);
+    if (off == USBFS_INT_ST_OFF)
+        return m.usbfs.intst & mask_for(size);
+    if (off == USBFS_RX_LEN_OFF && size >= 2)
+        return m.usbfs.rx_len;
+    if (off == USBFS_RX_LEN_OFF)
+        return m.usbfs.rx_len & mask_for(size);
+    return word_at(m.usbfs.reg, off, size);
+}
+
+static void usbfs_write(uint32_t off, unsigned size, uint32_t value) {
+    if (off == USBFS_INT_FG_OFF) {
+        // Write-to-clear: 1 bits clear the corresponding flag/status bits.
+        if (size >= 2) {
+            m.usbfs.intfg &= ~(uint16_t)(value & 0xFFu);
+            m.usbfs.intst &= ~((uint16_t)(value >> 8) << 8);
+        } else {
+            m.usbfs.intfg &= ~(uint16_t)(value & mask_for(size));
+        }
+        return;
+    }
+    if (off == USBFS_BASE_CTRL_OFF && (value & (USBFS_RESET_SIE | USBFS_CLR_ALL))) {
+        m.usbfs.intfg = 0;
+        m.usbfs.intst = 0;
+        m.usbfs.rx_len = 0;
+    }
+    word_put(m.usbfs.reg, off, size, value);
+    // USBFS_SendEndpoint: TLEN then TX_CTRL=ACK drains the endpoint buffer.
+    if (size == 1 && off >= 0x22 && (off & 3u) == 2) {
+        unsigned ep = (off - 0x22) / 4;
+        if (ep < USBFS_EP_MAX && (value & USBFS_UEP_T_RES_MASK) == USBFS_UEP_T_RES_ACK) {
+            uint16_t len = word_at(m.usbfs.reg, 0x20 + ep * 4, 2);
+            uint8_t* buf = usbfs_ep_buf(ep);
+            if (buf && len > 0 && len <= USBFS_EP_BUF_MAX) {
+                memcpy(m.usbfs.tx_buf[ep], buf, len);
+                m.usbfs.tx_len[ep] = len;
+                m.usbfs.tx_ready[ep] = true;
+                m.usbfs.intfg |= USBFS_UIF_TRANSFER;
+                m.usbfs.intst = (uint16_t)(USBFS_TOKEN_IN << 12) | (uint16_t)(ep << 8) | USBFS_TOG_OK;
+                if (usbfs_int_enabled(USBFS_UIF_TRANSFER)) irq_pend(CH643_IRQ_USBFS);
+            }
+        }
+    }
+}
+
 // --- the catch-all ----------------------------------------------------------
 
 static uint32_t* stray_slot(uint32_t addr) {
@@ -824,6 +927,8 @@ static uint32_t mmio_read(uint32_t addr, unsigned size) {
         v = fpec_read(addr - FPEC_BASE, size);
     } else if (addr >= TIM2_BASE && addr < TIM2_BASE + 0x64)
         v = tim2_read(addr - TIM2_BASE, size);
+    else if (addr >= USBFS_BASE && addr < USBFS_BASE + 0x200)
+        v = usbfs_read(addr - USBFS_BASE, size);
     else if (addr >= DMA1_BASE + 0x80 && addr < DMA1_BASE + 0x94)
         v = dma7_read(addr - (DMA1_BASE + 0x80), size);
     else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8)
@@ -865,6 +970,8 @@ static void mmio_write(uint32_t addr, unsigned size, uint32_t value) {
         fpec_write(addr - FPEC_BASE, size, value);
     } else if (addr >= TIM2_BASE && addr < TIM2_BASE + 0x64) {
         tim2_write(addr - TIM2_BASE, size, value);
+    } else if (addr >= USBFS_BASE && addr < USBFS_BASE + 0x200) {
+        usbfs_write(addr - USBFS_BASE, size, value);
     } else if (addr >= DMA1_BASE + 0x80 && addr < DMA1_BASE + 0x94) {
         dma7_write(addr - (DMA1_BASE + 0x80), size, value);
     } else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8) {
@@ -912,6 +1019,7 @@ static uint32_t irq_poll(rv32_t* cpu) {
         if (lines & 0x3FF0000u) irq_pend(CH643_IRQ_EXTI25_16);  // lines 16..25
     }
 
+    if (m.usbfs.intfg && usbfs_int_enabled(m.usbfs.intfg)) irq_pend(CH643_IRQ_USBFS);
     int irq = (cpu->mstatus & HH_MSTATUS_MIE) ? pick_irq() : -1;
     if (irq >= 0) {
         irq_clear((unsigned)irq);
@@ -1000,6 +1108,7 @@ void ch643_power_on(void) {
     memset(&m.systick, 0, sizeof m.systick);
     memset(&m.screen, 0, sizeof m.screen);
     memset(&m.stray, 0, sizeof m.stray);
+    memset(&m.usbfs, 0, sizeof m.usbfs);
     memset(m.regfile, 0, sizeof m.regfile);
     m.next_row_cycle = 0;
     m.buttons        = 0;
@@ -1050,6 +1159,35 @@ rv32_t* ch643_cpu(void) {
 rv32_stop ch643_run(uint64_t insns) {
     rv32_stop stop = rv32_run(&m.cpu, insns);
     return stop;
+}
+
+// Host side of the USBFS model: deliver a host bulk OUT packet into the
+// guest's endpoint buffer and raise IRQ 45, as the hardware would.
+bool ch643_usbfs_host_out(unsigned ep, const uint8_t* data, unsigned len) {
+    if (ep >= USBFS_EP_MAX || len == 0 || len > USBFS_EP_BUF_MAX) return false;
+    uint8_t* buf = usbfs_ep_buf(ep);
+    if (!buf) return false;
+    memcpy(buf, data, len);
+    m.usbfs.rx_len = (uint16_t)len;
+    m.usbfs.intfg |= USBFS_UIF_TRANSFER;
+    m.usbfs.intst = (uint16_t)(ep << 8) | USBFS_TOG_OK;  // token OUT = 0
+    if (usbfs_int_enabled(USBFS_UIF_TRANSFER)) irq_pend(CH643_IRQ_USBFS);
+    return true;
+}
+
+// Take a drained bulk IN packet (guest USBFS_SendEndpoint). Returns false
+// if the endpoint has nothing pending.
+bool ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max) {
+    if (ep >= USBFS_EP_MAX || !m.usbfs.tx_ready[ep] || m.usbfs.tx_len[ep] > max) return false;
+    memcpy(out, m.usbfs.tx_buf[ep], m.usbfs.tx_len[ep]);
+    m.usbfs.tx_ready[ep] = false;
+    return true;
+}
+
+void ch643_usbfs_bus_reset(void) {
+    m.usbfs.intfg |= USBFS_UIF_BUS_RST;
+    m.usbfs.intst = 0;
+    if (usbfs_int_enabled(USBFS_UIF_BUS_RST)) irq_pend(CH643_IRQ_USBFS);
 }
 
 bool ch643_needs_reset(void) {

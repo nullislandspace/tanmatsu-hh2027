@@ -74,6 +74,14 @@ const ch643_reg_write* ch643_ledpwm_writes(unsigned* count);
 // what has arrived and clears it; returns the length.
 unsigned ch643_debug_take(char* out, unsigned max);
 
+// USBFS host side: deliver a host bulk OUT packet into the guest's endpoint
+// buffer and raise IRQ 45, as the hardware would.
+bool ch643_usbfs_host_out(unsigned ep, const uint8_t* data, unsigned len);
+// Take a drained bulk IN packet (guest USBFS_SendEndpoint). False if empty.
+bool ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max);
+// Raise the USB bus-reset interrupt flag (host bus reset).
+void ch643_usbfs_bus_reset(void);
+
 // Peripheral addresses that fell through to the catch-all register file.
 // Copies out at most `max` of them and returns how many.
 unsigned ch643_stray_report(uint32_t* out, unsigned max);
