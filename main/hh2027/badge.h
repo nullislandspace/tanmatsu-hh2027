@@ -10,7 +10,7 @@
 
 // assets/ledmatrix.bin, the image a WCH-Link flashes at 0x08000000.
 #define HH2027_IMAGE_NAME "ledmatrix.bin"
-#define HH2027_IMAGE_SIZE 29092u
+#define HH2027_IMAGE_SIZE 25248u
 
 // Core cycles per badge millisecond: FUNCONF_SYSTEM_CORE_CLOCK is 48 MHz, so
 // ch32fun's DELAY_MS_TIME is 48000 - the number the firmware divides by.

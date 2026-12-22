@@ -286,6 +286,8 @@ static uint32_t csr_read(rv32_t* cpu, unsigned addr) {
             return cpu->mcause;
         case 0x343:
             return cpu->mtval;
+        case 0x804:
+            return cpu->intsyscr;  // INTSYSCR: bit 0 enables HPE
         default:
             return 0;
     }
@@ -311,12 +313,39 @@ static void csr_write(rv32_t* cpu, unsigned addr, uint32_t value) {
         case 0x343:
             cpu->mtval = value;
             break;
+        case 0x804:
+            cpu->intsyscr = value;
+            break;
         default:
             break;  // unimplemented CSRs read as 0 and drop writes
     }
 }
 
+// HPE (QingKe V4 hardware prologue/epilogue): on an interrupt the core
+// saves ra, t0-t2, a0-a7 and t3-t6 in a hardware register stack, and mret
+// restores them. The firmware's IRQ_HANDLER bodies are naked "call body;
+// mret" and clobber exactly those registers, so without this every
+// interrupt destroys the interrupted code's registers. Exceptions push a
+// marker frame only, so an exception's mret cannot pop an interrupt frame.
+static const unsigned hpe_regs[16] = {1, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 30, 31};
+
+static void hpe_push(rv32_t* cpu, bool is_interrupt) {
+    if (!(cpu->intsyscr & 1u) || cpu->hpe_depth >= 8) return;
+    unsigned d = cpu->hpe_depth++;
+    cpu->hpe_is_interrupt[d] = is_interrupt;
+    if (is_interrupt)
+        for (unsigned i = 0; i < 16; i++) cpu->hpe_saved[d][i] = cpu->x[hpe_regs[i]];
+}
+
+static void hpe_pop(rv32_t* cpu) {
+    if (cpu->hpe_depth == 0) return;
+    unsigned d = --cpu->hpe_depth;
+    if (cpu->hpe_is_interrupt[d])
+        for (unsigned i = 0; i < 16; i++) cpu->x[hpe_regs[i]] = cpu->hpe_saved[d][i];
+}
+
 void rv32_trap(rv32_t* cpu, uint32_t cause, uint32_t value) {
+    hpe_push(cpu, cause & 0x80000000u);
     cpu->mepc   = cpu->pc;
     cpu->mcause = cause;
     cpu->mtval  = value;
@@ -712,6 +741,7 @@ rv32_stop rv32_run(rv32_t* cpu, uint64_t insns) {
                         uint32_t m   = cpu->mstatus;
                         cpu->mstatus = (m & ~(HH_MSTATUS_MIE | HH_MSTATUS_MPIE | HH_MSTATUS_MPP)) |
                                        ((m & HH_MSTATUS_MPIE) >> 4) | HH_MSTATUS_MPIE | HH_MSTATUS_MPP;
+                        hpe_pop(cpu);
                     } else {
                         TRAP_AT(ip, 2, insn);
                     }

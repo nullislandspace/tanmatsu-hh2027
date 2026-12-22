@@ -62,17 +62,20 @@ static void flush_log(void) {
 
 // What the firmware's own row buffer looks like, straight out of emulated
 // RAM: the addresses are from ledmatrix.map.
-#define DMA_BUF     0x200004a4u  // ch643_ledpwm.c's s_row_dma_buf
-#define SHOWN       0x200004c4u  // s_brightness: what the row scan reads
-#define DRAWN       0x200010f8u  // s_draw: what LEDMatrix_SetPixel writes
-#define LUMINANCE   0x20000029u  // s_luminance: the luminance PWM duty
-#define GLOB_BRIGHT 0x2000002au  // s_global_brightness
-#define NEXT_ROW    0x2000007eu  // s_next_row: the row the ISR will load next
-#define LAST_ROW    0x2000007fu  // s_last_loaded_row
-#define S_REC       0x20000bd8u  // persist.c's record_t in RAM
+#define DMA_BUF     0x20000470u  // ch643_ledpwm.c's s_row_dma_buf
+#define SHOWN       0x20000490u  // s_brightness: what the row scan reads
+#define DRAWN       0x20000ce6u  // s_draw: what LEDMatrix_SetPixel writes
+#define LUMINANCE   0x20000005u  // s_luminance: the luminance PWM duty
+#define GLOB_BRIGHT 0x20000006u  // s_global_brightness
+#define NEXT_ROW    0x20000056u  // s_next_row: the row the ISR will load next
+#define LAST_ROW    0x20000057u  // s_last_loaded_row
+#define S_REC       0x2000118cu  // persist.c's record_t in RAM
 #define RAM_AT(a)   (ch643_ram() + ((a) - 0x20000000u))
 
 static void dump_state(void) {
+    char name[40];
+    badge_name(name, sizeof name);
+    printf("[dump] app_mode=%u running_item=%u brightness=%u name='%s'\n", badge_app_mode(), badge_running_item(), badge_brightness(), name);
     const uint8_t* reg = ch643_ledpwm_regs();
     const ch643_screen* sc = ch643_screen_state();
     printf("[dump] captured luminance:");
@@ -194,6 +197,9 @@ int main(int argc, char** argv) {
 
     if (!badge_boot(image, (uint32_t)size, factory_test)) { fprintf(stderr, "badge_boot failed\n"); return 1; }
     free(image);
+    printf("[boot] flash rec0: ");
+    for (unsigned i = 0; i < 16; i++) printf(" %02x", ch643_flash()[0xF400 + i]);
+    printf("\n[boot] app_mode=%u\n", badge_app_mode());
     if (fixed_cpi) badge_pace(0, fixed_cpi);
 
     printf("[host] image %s (%ld bytes) factory=%d target=%.2fs badge time\n",

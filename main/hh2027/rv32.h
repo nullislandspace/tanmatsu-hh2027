@@ -42,7 +42,11 @@ typedef enum {
 struct rv32 {
     uint32_t x[32];
     uint32_t pc;
-    uint32_t mstatus, mtvec, mepc, mcause, mtval, mscratch;
+    uint32_t mstatus, mtvec, mepc, mcause, mtval, mscratch, intsyscr;
+    // HPE hardware stack: one frame per trap, 16 saved registers each.
+    uint32_t hpe_saved[8][16];
+    bool     hpe_is_interrupt[8];
+    unsigned hpe_depth;
 
     rv32_window     windows[4];
     const rv32_ops* ops;

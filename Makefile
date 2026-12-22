@@ -158,7 +158,7 @@ emu-install: build
 
 emu-run: emu-install
 	@if [ "$(EMU_SECS)" -gt 0 ]; then \
-	  timeout "$(EMU_SECS)" "$(EMU_BIN)" $(EMU_ARGS) || test $$? -eq 124; \
+	  timeout -k 2 "$(EMU_SECS)" "$(EMU_BIN)" $(EMU_ARGS) || test $$? -eq 124; \
 	else \
 	  "$(EMU_BIN)" $(EMU_ARGS); \
 	fi

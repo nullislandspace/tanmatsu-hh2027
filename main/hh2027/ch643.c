@@ -7,6 +7,7 @@
 // their own flash), EXTI (the standby wake), DMA1 channel 7 (fsusb.c's fast
 // copy) and the debug module's two words (debug_output.c).
 //
+// ADC1 (so Vsense_Init's calibration and vsense_measure's EOC poll complete),
 // Everything else is a register file: a read returns what was last written,
 // so a peripheral nobody modelled behaves like a lazy one instead of faulting
 // or hanging. ch643_stray_report() lists the addresses that fell through to
@@ -24,6 +25,7 @@
 #define GPIOB_BASE   0x40010C00u
 #define GPIOC_BASE   0x40011000u
 #define GPIOD_BASE   0x40011400u
+#define ADC1_BASE    0x40012400u
 #define DMA1_BASE    0x40020000u
 #define RCC_BASE     0x40021000u
 #define FPEC_BASE    0x40022000u
@@ -52,6 +54,13 @@
 #define TIM_UIE 0x0001u
 #define TIM_UIF 0x0001u
 
+// ADC1 (ADC_TypeDef, ch32fun/ch32x03xhw.h): STATR, CTLR2, RDATAR
+#define ADC_STATR_EOC         0x02u
+#define ADC_CTLR2_CAL         0x04u
+#define ADC_CTLR2_RSTCAL      0x08u
+#define ADC_CTLR2_SWSTART     0x00400000u
+#define ADC_VREFINT_RDATAR    1329u  // Vrefint channel at ~3.7 V supply: 1200*4096/1329
+
 // PFIC->SCTLR
 #define PFIC_SLEEPDEEP 2u
 #define PFIC_SYSRST    31u
@@ -78,6 +87,10 @@ typedef struct {
     uint8_t reg[0x1C];
     bool    scanning;
 } ledpwm_t;
+
+typedef struct {
+    uint8_t reg[0x58];  // ADC_TypeDef: STATR .. WDTR3
+} adc_t;
 
 // Every write to the LEDPWM window, newest last, with the guest PC that did
 // it: the row scan is the only thing that should touch SWITCH/DMA, so this
@@ -135,6 +148,7 @@ static struct {
     rv32_t  cpu;
 
     gpio_t       gpio[4];  // A, B, C, D
+    adc_t        adc;
     ledpwm_t     ledpwm;
     ledpwm_log_t ledpwm_writes;
     fpec_t       fpec;
@@ -305,6 +319,34 @@ static void gpio_write(unsigned port, uint32_t off, unsigned size, uint32_t valu
         default:
             break;
     }
+}
+
+
+// --- ADC1 -------------------------------------------------------------------
+
+// CTLR2's CAL/RSTCAL/SWSTART are momentary: hardware clears them as the
+// operation completes. A plain read-back register file would spin forever
+// in Vsense_Init's calibration polls and in vsense_measure's EOC poll.
+// SWSTART completes instantly here: STATR gets EOC and RDATAR the
+// Vrefint channel's reading at a nominal 3.7 V supply. Reading RDATAR
+// clears EOC, as on hardware.
+static uint32_t adc_read(uint32_t off, unsigned size) {
+    uint32_t word = word_at(m.adc.reg, off & ~3u, 4);
+    if ((off & ~3u) == 0x4c) {  // RDATAR
+        word_put(m.adc.reg, 0, 4, word_at(m.adc.reg, 0, 4) & ~ADC_STATR_EOC);
+    }
+    return (word >> ((off & 3u) * 8)) & mask_for(size);
+}
+
+static void adc_write(uint32_t off, unsigned size, uint32_t value) {
+    word_put(m.adc.reg, off, size, value);
+    if ((off & ~3u) != 0x08 || size != 4) return;  // CTLR2, whole
+    uint32_t ctlr2 = word_at(m.adc.reg, 0x08, 4);
+    if (ctlr2 & ADC_CTLR2_SWSTART) {
+        word_put(m.adc.reg, 0, 4, word_at(m.adc.reg, 0, 4) | ADC_STATR_EOC);
+        word_put(m.adc.reg, 0x4c, 4, ADC_VREFINT_RDATAR);
+    }
+    word_put(m.adc.reg, 0x08, 4, ctlr2 & ~(ADC_CTLR2_CAL | ADC_CTLR2_RSTCAL | ADC_CTLR2_SWSTART));
 }
 
 // --- LEDPWM -----------------------------------------------------------------
@@ -768,6 +810,8 @@ static uint32_t mmio_read(uint32_t addr, unsigned size) {
         v = gpio_read(2, addr - GPIOC_BASE, size);
     else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24)
         v = gpio_read(3, addr - GPIOD_BASE, size);
+    else if (addr >= ADC1_BASE && addr < ADC1_BASE + 0x58)
+        v = adc_read(addr - ADC1_BASE, size);
     else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C)
         v = ledpwm_read(addr - LEDPWM_BASE, size);
     else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14)
@@ -807,6 +851,8 @@ static void mmio_write(uint32_t addr, unsigned size, uint32_t value) {
         gpio_write(2, addr - GPIOC_BASE, size, value);
     else if (addr >= GPIOD_BASE && addr < GPIOD_BASE + 0x24)
         gpio_write(3, addr - GPIOD_BASE, size, value);
+    else if (addr >= ADC1_BASE && addr < ADC1_BASE + 0x58)
+        adc_write(addr - ADC1_BASE, size, value);
     else if (addr >= LEDPWM_BASE && addr < LEDPWM_BASE + 0x1C)
         ledpwm_write(addr - LEDPWM_BASE, size, value);
     else if (addr >= PFIC_BASE && addr < PFIC_BASE + 0xD14)
@@ -943,6 +989,7 @@ void ch643_set_button(unsigned index, bool down) {
 void ch643_power_on(void) {
     memset(&m.cpu, 0, sizeof m.cpu);
     memset(&m.gpio, 0, sizeof m.gpio);
+    memset(&m.adc, 0, sizeof m.adc);
     memset(&m.ledpwm, 0, sizeof m.ledpwm);
     memset(&m.ledpwm_writes, 0, sizeof m.ledpwm_writes);
     memset(&m.fpec, 0, sizeof m.fpec);
