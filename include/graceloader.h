@@ -2,6 +2,7 @@
 // Graceloader API — functions exported to dynamically-loaded apps
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 #include "soc/soc_caps.h"
 #if SOC_MIPI_DSI_SUPPORTED
@@ -17,6 +18,14 @@ extern "C" {
 // this returns "/int/apps/tld.username.myapp".
 // The returned string is valid for the lifetime of the app.
 const char* graceloader_get_install_basepath(void);
+
+// Switch the single USB PHY between the debug console (device == 0:
+// USB-serial/JTAG) and a device controller (device == 1: DW/full-speed).
+// Performs the pull-override disable -> phy_select -> 500 ms -> pull-override
+// re-enable sequence used at startup, so an app can take the PHY for its
+// own USB stack (e.g. TinyUSB) and give it back afterwards.
+// Returns true on success, false if device is not 0 or 1.
+bool graceloader_usb_phy_select(int device);
 
 // MIPI DPI panel event callbacks (Tanmatsu display).
 // The display driver only accepts IRAM callbacks, and app code is in PSRAM, so apps cannot call

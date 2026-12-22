@@ -76,6 +76,13 @@ typedef struct {
 // without this function can declare it weak and check it for NULL.
 esp_err_t gl_input_read_mouse(gl_input_mouse_t* out);
 
+// A keyboard that carries a trackball or touchpad on its own USB interface
+// (the MNT Pocket Reform does) reads as one of these mice and as a keyboard
+// at the same time, with buttons, x, y and wheel meaning the same as above.
+// Two things such a device cannot report through here: its sideways scroll,
+// which its firmware sends as AC Pan while its scroll key turns the ball
+// into a scroll wheel, and the button press that switches it into that mode.
+
 // A USB gamepad on the USB-A port: anything whose report descriptor has
 // sticks or a hat switch (badgeteam/hid-host works that out, and knows the
 // pads that must be asked before they send anything).
