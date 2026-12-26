@@ -93,6 +93,79 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/synthengine3D/CMakeLists.txt)
     list(APPEND ENGINE_DEPS synthengine3d $<TARGET_OBJECTS:synthengine3d>)
 endif()
 
+# TinyUSB for the badge bridge (1209:d643), compiled into app.so from the
+# sibling tanmatsu-launcher managed components (same pattern as the plugin
+# SDK path). If the sibling is absent the app still builds without the
+# bridge; the switch helper then stays unavailable. Vendor config defines
+# apply only to these OBJECT libraries, not to app_obj.
+set(TINYUSB_OBJS "")
+set(TINYUSB_DEPS "")
+set(TINYUSB_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../tanmatsu-launcher/managed_components)
+if(EXISTS ${TINYUSB_ROOT}/espressif__esp_tinyusb/tinyusb.c
+   AND EXISTS ${TINYUSB_ROOT}/espressif__tinyusb/src/tusb.c)
+    message(STATUS "TinyUSB: building esp_tinyusb + tinyusb from tanmatsu-launcher")
+    add_library(tinyusb_obj OBJECT
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/device/usbd.c
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/tusb.c
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/common/tusb_fifo.c
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/portable/synopsys/dwc2/dcd_dwc2.c
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/portable/synopsys/dwc2/dwc2_common.c
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/class/vendor/vendor_device.c)
+    target_include_directories(tinyusb_obj PRIVATE
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include_private
+        ${TINYUSB_ROOT}/espressif__tinyusb/src
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/device
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/portable/synopsys/dwc2
+        ${APP_INCLUDES})
+    target_compile_options(tinyusb_obj PRIVATE
+        "SHELL:-include hal/assert.h"
+        -Wall -Wextra -Wno-unused-parameter -Os -fPIC
+        -ffunction-sections -fdata-sections -fno-common
+        -D__thread= -DESP_PLATFORM
+        -DCFG_TUSB_MCU=OPT_MCU_ESP32P4
+        -DCONFIG_TINYUSB_VENDOR_COUNT=1
+        -DCONFIG_TINYUSB_VENDOR_RX_BUFSIZE=256
+        -DCONFIG_TINYUSB_VENDOR_TX_BUFSIZE=256
+        -DCONFIG_TINYUSB_VENDOR_EPSIZE=64
+        -DCONFIG_TINYUSB_MODE_DMA=1
+        -DCONFIG_TINYUSB_DEBUG_LEVEL=0)
+    add_library(esp_tinyusb_obj OBJECT
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/descriptors_control.c
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/tinyusb.c
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/usb_descriptors.c
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/tinyusb_task.c
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/tinyusb_vbus_monitor.c)
+    target_include_directories(esp_tinyusb_obj PRIVATE
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include_private
+        ${TINYUSB_ROOT}/espressif__tinyusb/src
+        ${APP_INCLUDES})
+    target_compile_options(esp_tinyusb_obj PRIVATE
+        "SHELL:-include hal/assert.h"
+        -Wall -Wextra -Wno-unused-parameter -Os -fPIC
+        -ffunction-sections -fdata-sections -fno-common
+        -D__thread= -DESP_PLATFORM
+        -DCFG_TUSB_MCU=OPT_MCU_ESP32P4
+        -DCONFIG_TINYUSB_VENDOR_COUNT=1
+        -DCONFIG_TINYUSB_VENDOR_RX_BUFSIZE=256
+        -DCONFIG_TINYUSB_VENDOR_TX_BUFSIZE=256
+        -DCONFIG_TINYUSB_VENDOR_EPSIZE=64
+        -DCONFIG_TINYUSB_MODE_DMA=1
+        -DCONFIG_TINYUSB_DEBUG_LEVEL=0
+        -DCONFIG_TINYUSB_DESC_USE_ESPRESSIF_VID=0
+        -DCONFIG_TINYUSB_DESC_CUSTOM_VID=0x1209
+        -DCONFIG_TINYUSB_DESC_USE_DEFAULT_PID=0
+        -DCONFIG_TINYUSB_DESC_CUSTOM_PID=0xd643
+        -DCONFIG_TINYUSB_DESC_BCD_DEVICE=0x0200
+        -DCONFIG_TINYUSB_DESC_MANUFACTURER_STRING="Badge.Team"
+        -DCONFIG_TINYUSB_DESC_PRODUCT_STRING="Hackerhotel 2027 starfish"
+        -DCONFIG_TINYUSB_DESC_SERIAL_STRING="12345678")
+    set(TINYUSB_OBJS "$<JOIN:$<TARGET_OBJECTS:tinyusb_obj>, > $<JOIN:$<TARGET_OBJECTS:esp_tinyusb_obj>, >")
+    list(APPEND TINYUSB_DEPS tinyusb_obj esp_tinyusb_obj
+        $<TARGET_OBJECTS:tinyusb_obj> $<TARGET_OBJECTS:esp_tinyusb_obj>)
+endif()
+
 # Collect object files into a list file, then link via a response file
 # This avoids issues with generator expressions in custom commands
 set(LINK_SCRIPT ${CMAKE_BINARY_DIR}/link_app.sh)
@@ -108,6 +181,7 @@ ${CMAKE_C_COMPILER} \
     -Wl,-Map=${CMAKE_BINARY_DIR}/app.map \
     -L${CMAKE_CURRENT_SOURCE_DIR}/fakelib \
     $<JOIN:$<TARGET_OBJECTS:app_obj>, > ${ENGINE_OBJS} \
+    ${TINYUSB_OBJS} \
     -lall \
     -o ${CMAKE_BINARY_DIR}/app.so
 ")
@@ -116,7 +190,7 @@ add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/app.so
     COMMAND sh ${LINK_SCRIPT}
     DEPENDS app_obj
         $<TARGET_OBJECTS:app_obj>
-        ${ENGINE_DEPS}
+        ${ENGINE_DEPS} ${TINYUSB_DEPS}
         ${CMAKE_CURRENT_SOURCE_DIR}/app.ld
         ${CMAKE_CURRENT_SOURCE_DIR}/app_version.script
         ${CMAKE_CURRENT_SOURCE_DIR}/fakelib/liball.so
