@@ -106,14 +106,17 @@ static void start_running(uint32_t cpi, uint32_t resets) {
 }
 
 bool badge_boot(const uint8_t* image, uint32_t len, bool factory_test) {
-    if (!image || !len || len > CH643_FLASH_SIZE) return false;
+    if (!s_flash_seen && (!image || !len || len > CH643_FLASH_SIZE)) return false;
     ch643_power_on();
-    if (!s_flash_seen) {  // a factory-fresh badge: erased flash, no store items
+    if (!s_flash_seen) {  // no saved flash file: build the 64 KB image from the
+        // firmware code (erased flash, code at 0x08000000, persist seed)
         memset(ch643_flash(), 0xFF, CH643_FLASH_SIZE);
         s_flash_seen = true;
+        memcpy(ch643_flash(), image, len);
+        if (!factory_test && !persist_any_valid()) seed_persist();
     }
-    memcpy(ch643_flash(), image, len);  // what a WCH-Link would flash at 0x08000000
-    if (!factory_test && !persist_any_valid()) seed_persist();
+    // A restored badge.flash is the flash as it was: code, store and persist
+    // as saved, so a firmware update done over USB stays in place.
     start_running(s.cpi ? s.cpi : CPI_DEFAULT, 0);
     return true;
 }

@@ -133,6 +133,7 @@ typedef struct {
     uint32_t actlr, statr, ctlr, addr, obr, wpr, keyr, modekeyr, boot_modekeyr;
     uint32_t obkeyr;
     bool     unlocked;
+    bool     erase_pending;  // FTER set, erase on STRT once ADDR is in place
 } fpec_t;
 
 typedef struct {
@@ -568,13 +569,17 @@ static void fpec_write(uint32_t off, unsigned size, uint32_t value) {
             break;
         case 0x10: {
             m.fpec.ctlr = value;
-            if (value & FLASH_CTLR_FTER) {  // fast page erase
-                uint32_t page = m.fpec.addr & ~(FLASH_PAGE_SIZE - 1);
-                if (page >= 0x08000000u && page - 0x08000000u + FLASH_PAGE_SIZE <= CH643_FLASH_SIZE)
-                    memset(m.flash + (page - 0x08000000u), 0xFF, FLASH_PAGE_SIZE);
+            if (value & FLASH_CTLR_FTER) m.fpec.erase_pending = true;  // ADDR comes next
+            if (value & FLASH_CTLR_STRT) {
+                if (m.fpec.erase_pending) {  // fast page erase, at the ADDR just set
+                    m.fpec.erase_pending = false;
+                    uint32_t page = m.fpec.addr & ~(FLASH_PAGE_SIZE - 1);
+                    if (page >= 0x08000000u && page - 0x08000000u + FLASH_PAGE_SIZE <= CH643_FLASH_SIZE)
+                        memset(m.flash + (page - 0x08000000u), 0xFF, FLASH_PAGE_SIZE);
+                }
+                m.fpec.statr |= FLASH_STATR_EOP;
             }
             if (value & FLASH_CTLR_LOCK) m.fpec.unlocked = false;
-            if (value & FLASH_CTLR_STRT) m.fpec.statr |= FLASH_STATR_EOP;
             break;
         }
         case 0x14:

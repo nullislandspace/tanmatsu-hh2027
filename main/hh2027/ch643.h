@@ -12,7 +12,7 @@
 #include "rv32.h"
 
 #define CH643_FLASH_SIZE 0x10000u   // 62K of it; 0x00000000 and 0x08000000 are the same array
-#define CH643_RAM_SIZE   0x2000u    // 8K: _eusrstack = 0x20002000
+#define CH643_RAM_SIZE   0x5000u    // 20K: firmware 8K (_eusrstack = 0x20002000) + app RAM 0x20002000..0x20005000
 #define CH643_CORE_HZ    48000000u  // HSI, no PLL (funconfig.h's HSI_VALUE)
 
 // PFIC interrupt numbers (ch32x03xhw.h's IRQn_Type)
