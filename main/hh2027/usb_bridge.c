@@ -188,7 +188,12 @@ void usb_bridge_pump(void) {
     uint8_t buf[USB_EP_SIZE];
     unsigned len;
     while ((len = ch643_usbfs_take_tx(USB_EP_IN, buf, sizeof buf)) > 0) {
-        tud_vendor_write(buf, len);
+        unsigned off = 0;
+        while (off < len) {
+            uint32_t n = tud_vendor_write(buf + off, len - off);
+            if (n == 0) break;  // TX FIFO full: retry next frame
+            off += n;
+        }
         tud_vendor_write_flush();
     }
 }

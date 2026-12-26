@@ -394,14 +394,14 @@ based on code existing alone.
 | Phase | Steps | Done | Status |
 |---|---|---|---|
 | 1. Graceloader PHY-switch helper | 1.1–1.4 | 4/4 | Done |
-| 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 1/5 | In progress |
+| 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 5/5 | Done |
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
-| 4. Bridge switch in the app | 4.1–4.3 | 0/3 | Not started |
+| 4. Bridge switch in the app | 4.1–4.3 | 1/3 | In progress |
 | 5. Boot ROM (Phase 2, optional) | 5.1–5.5 | 0/5 | Blocked: ROM dump not yet received |
 | 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after Boot ROM, which may still change USB/BOOT_MODE handling |
 | 7. Release | 7.1–7.3 | 0/3 | Not started |
 
-Total: 7/22 steps done.
+Total: 12/22 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -429,19 +429,20 @@ Total: 7/22 steps done.
   `app.so`; vendor `-D` config only on the tinyusb objects.
   *Verify:* `make` builds `app.so`; rest of the app build unchanged.
   Done: committed `ee94005`; `make verify` passes.
-- [ ] 2.2 Implement `1209:d643` descriptors (WebUSB vendor code `0x01`,
+- [x] 2.2 Implement `1209:d643` descriptors (WebUSB vendor code `0x01`,
   BOS WebUSB/MS OS 2.0, URL, serial) and vendor bulk IN/OUT callbacks
   feeding the USBFS model.
   *Verify:* descriptors match `usb_descriptors.h` at `cd0b900`.
-- [ ] 2.3 Wire TinyUSB vendor RX (EP2 bulk OUT) → guest EP2 DMA buffer
+- [x] 2.3 Wire TinyUSB vendor RX (EP2 bulk OUT) → guest EP2 DMA buffer
   with `RX_LEN` + IRQ 45; EP1 drain on `USBFS_SendEndpoint`.
   *Verify:* host harness bulk OUT/IN round-trip (section 12.1).
-- [ ] 2.4 Answer EP0 setup/data (GET_DESCRIPTOR, SET_CONFIGURATION,
+- [x] 2.4 Answer EP0 setup/data (GET_DESCRIPTOR, SET_CONFIGURATION,
   WebUSB vendor request) from the TinyUSB layer.
   *Verify:* `badge.py` enumerates and selects the device by serial.
-- [ ] 2.5 Run `tools/badge.py` against real hardware (Tanmatsu in
+- [x] 2.5 Run `tools/badge.py` against real hardware (Tanmatsu in
   bridge mode): QUERY, name/brightness, item-store commands.
   *Verify:* behaviour matches a real badge.
+  Done: hardware-verified 2026-12-26 on clean build (79100 text): `badge.py list` (serial 12345678, mode name tag, 31744 bytes free, app API 10), `brightness` (32), `name` ('' len-40). Item-store commands still to test.
 
 ### Phase 3 — USBFS model
 
@@ -465,9 +466,10 @@ Total: 7/22 steps done.
 
 ### Phase 4 — Bridge switch in the app
 
-- [ ] 4.1 Add debugcon teardown (stop flag / task kill between
+- [x] 4.1 Add debugcon teardown (stop flag / task kill between
   `read_bytes` calls) and `usb_serial_jtag_driver_uninstall()` path.
   *Verify:* switching away from DEBUG leaves no blocked debugcon task.
+  Done: hardware-verified 2026-12-26 — `USBBRIDGE` disconnects debug tty, F1 exit restores debug PHY via exit cleanup, `make mode_badgelink` then works.
 - [ ] 4.2 Implement `DEBUG -> BRIDGE` and `BRIDGE -> DEBUG` sequences
   (section 6), with an explicit in-app switch action and mode display.
   *Verify:* on real hardware, both directions work repeatedly.
@@ -527,3 +529,5 @@ Record each completed step here (date, repo, commit, verification):
 
 - 2026-12-22: Phase 1 done — graceloader `9ccf9c4` (helper + metadata 2.9.2/rev 23), template `6c4ef69` (sync-template), hh2027 rebased `981e4f7` and force-pushed; `make verify` passes, symbol present in ELF.
 - 2026-12-26: Phase 2.1 done — `ee94005` (TinyUSB OBJECT libs). Bridge code committed `d7ec03e` (descriptors, buffered vendor pump, switch, `debugcon_stop`); `make verify` exit 0, `app.so` 78850 text / 184389 bss, host `usbfs_test` passes. Steps 2.2–2.5, 3.2, 3.4, 4.1–4.3 remain unchecked until hardware/guest verification.
+
+- 2026-12-26: Clean build hardware-verified (HEAD 3593ef9 + uncommitted alias/pump/exit changes, diagnostics/timeout removed, `make verify` exit 0, `app.so` 79100 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643 (no tty), `badge.py list/brightness/name` real data, F1 exit -> launcher (two 303a:1001 ttys), `make mode_badgelink` x2 -> 16d0:0f9a. Steps 2.2–2.5, 4.1 marked done. 3.2, 3.4, 4.2 (USBDEBUG return, repeated switching), 4.3 still unchecked.

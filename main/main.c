@@ -835,5 +835,9 @@ void app_main(void) {
 
     save_flash("on exit");
     ESP_LOGI(TAG, "leaving for the launcher");
+    if (usb_bridge_active()) {
+        usb_bridge_stop();
+        if (!graceloader_usb_phy_select(0)) ESP_LOGW(TAG, "usb_phy_select(0) failed on exit");
+    }
     bsp_device_restart_to_launcher();
 }

@@ -14,6 +14,8 @@
 // the catch-all, which is how this list grew.
 #include "ch643.h"
 #include <string.h>
+#include <stdarg.h>
+#include <stdio.h>
 
 // --- addresses (ch32fun/ch32fun/ch32x03xhw.h) -------------------------------
 
@@ -48,7 +50,7 @@
 #define USBFS_UIE_TRANSFER  0x02u
 #define USBFS_UIE_SUSPEND  0x04u
 #define USBFS_TOKEN_IN     0x02u
-#define USBFS_TOG_OK      (1u << 14)
+#define USBFS_TOG_OK      (1u << 6)  // INT_ST byte: token bits 4-5, ep bits 0-3, TOG_OK bit 6
 #define USBFS_UEP_T_RES_ACK 0u
 #define USBFS_UEP_T_RES_MASK 0x03u
 #define USBFS_RESET_SIE   0x04u
@@ -161,7 +163,7 @@ typedef struct {
 typedef struct {
     uint8_t  reg[0x200];        // stored register values (INT_FG/INT_ST/RX_LEN are virtual)
     uint16_t intfg;             // interrupt flags (low byte)
-    uint16_t intst;             // interrupt status: token/ep/tog bits (high byte of combined read)
+    uint16_t intst;             // INT_ST byte (high byte of combined INT_FG read)
     uint16_t rx_len;           // last bulk OUT length
     uint8_t  tx_buf[USBFS_EP_MAX][USBFS_EP_BUF_MAX];  // drained IN data per endpoint
     uint16_t tx_len[USBFS_EP_MAX];
@@ -473,10 +475,10 @@ static uint32_t pfic_read(uint32_t off, unsigned size) {
 
 static void pfic_write(uint32_t off, unsigned size, uint32_t value) {
     unsigned n;
-    (void)size;                         // every PFIC register here is written whole
+    if (size < 4) value <<= (off & 3u) * 8;  // sub-word writes shift into the word
     if (off >= 0x100 && off < 0x120) {  // IENR: a write sets the enable bits
         n              = (off - 0x100) >> 2;
-        m.pfic.ienr[n] = value;
+        m.pfic.ienr[n] |= value;
         return;
     }
     if (off >= 0x180 && off < 0x1a0) {  // IRER
@@ -847,7 +849,7 @@ static void usbfs_write(uint32_t off, unsigned size, uint32_t value) {
         // Write-to-clear: 1 bits clear the corresponding flag/status bits.
         if (size >= 2) {
             m.usbfs.intfg &= ~(uint16_t)(value & 0xFFu);
-            m.usbfs.intst &= ~((uint16_t)(value >> 8) << 8);
+            m.usbfs.intst &= ~((uint16_t)(value >> 8) & 0xFFu);
         } else {
             m.usbfs.intfg &= ~(uint16_t)(value & mask_for(size));
         }
@@ -870,7 +872,7 @@ static void usbfs_write(uint32_t off, unsigned size, uint32_t value) {
                 m.usbfs.tx_len[ep] = len;
                 m.usbfs.tx_ready[ep] = true;
                 m.usbfs.intfg |= USBFS_UIF_TRANSFER;
-                m.usbfs.intst = (uint16_t)(USBFS_TOKEN_IN << 12) | (uint16_t)(ep << 8) | USBFS_TOG_OK;
+                m.usbfs.intst = (uint16_t)(USBFS_TOKEN_IN << 4) | (uint16_t)ep | USBFS_TOG_OK;
                 if (usbfs_int_enabled(USBFS_UIF_TRANSFER)) irq_pend(CH643_IRQ_USBFS);
             }
         }
@@ -933,6 +935,11 @@ static uint32_t mmio_read(uint32_t addr, unsigned size) {
         v = dma7_read(addr - (DMA1_BASE + 0x80), size);
     else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8)
         v = dmd_read(addr - DMDATA0_ADDR, size);
+    else if (addr >= 0x40000000u && addr - 0x40000000u + size <= CH643_RAM_SIZE)
+        // SRAM alias: USBFSD_UEP_BUF(N) = *(DMA_BASE+N*4) + 0x20000000,
+        // so the guest writes endpoint buffers at 0x40000xxx. TIM2
+        // (0x40000000, handled above) is the only peripheral in this range.
+        v = word_at(m.ram, addr - 0x40000000u, size);
     else {
         uint8_t* p = regfile_at(addr, size);
         if (p) {
@@ -976,6 +983,9 @@ static void mmio_write(uint32_t addr, unsigned size, uint32_t value) {
         dma7_write(addr - (DMA1_BASE + 0x80), size, value);
     } else if (addr >= DMDATA0_ADDR && addr < DMDATA0_ADDR + 8) {
         dmd_write(addr - DMDATA0_ADDR, size, value);
+    } else if (addr >= 0x40000000u && addr - 0x40000000u + size <= CH643_RAM_SIZE) {
+        // SRAM alias (see mmio_read): endpoint buffers at 0x40000xxx.
+        word_put(m.ram, addr - 0x40000000u, size, value);
     } else {
         uint8_t* p = regfile_at(addr, size);
         if (p) {
@@ -1023,6 +1033,7 @@ static uint32_t irq_poll(rv32_t* cpu) {
     int irq = (cpu->mstatus & HH_MSTATUS_MIE) ? pick_irq() : -1;
     if (irq >= 0) {
         irq_clear((unsigned)irq);
+        if (irq == CH643_IRQ_USBFS)
         return 0x80000000u | (uint32_t)irq;
     }
 
@@ -1170,7 +1181,7 @@ bool ch643_usbfs_host_out(unsigned ep, const uint8_t* data, unsigned len) {
     memcpy(buf, data, len);
     m.usbfs.rx_len = (uint16_t)len;
     m.usbfs.intfg |= USBFS_UIF_TRANSFER;
-    m.usbfs.intst = (uint16_t)(ep << 8) | USBFS_TOG_OK;  // token OUT = 0
+    m.usbfs.intst = (uint16_t)ep | USBFS_TOG_OK;  // token OUT = 0, INT_ST byte
     if (usbfs_int_enabled(USBFS_UIF_TRANSFER)) irq_pend(CH643_IRQ_USBFS);
     return true;
 }
