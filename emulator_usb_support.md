@@ -397,8 +397,8 @@ based on code existing alone.
 | 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 0/5 | Not started |
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
 | 4. Bridge switch in the app | 4.1–4.3 | 0/3 | Not started |
-| 5. Virtual Graceloader stub | 5.1 | 0/1 | Not started |
-| 6. Boot ROM (Phase 2, optional) | 6.1–6.5 | 0/5 | Blocked: ROM dump not yet received |
+| 5. Boot ROM (Phase 2, optional) | 5.1–5.5 | 0/5 | Blocked: ROM dump not yet received |
+| 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after Boot ROM, which may still change USB/BOOT_MODE handling |
 | 7. Release | 7.1–7.3 | 0/3 | Not started |
 
 Total: 6/22 steps done.
@@ -470,34 +470,39 @@ Total: 6/22 steps done.
   *Verify:* on real hardware, both directions work repeatedly.
 - [ ] 4.3 Handle helper return `false` (virtual / unavailable): stay on
   the debug console, log the failure.
-  *Verify:* virtual `make emu-run EMU_SECS=15` stays on debug console.
+  *Verify:* virtual `make emu-run EMU_SECS=15` stays on debug console
+  (needs the Phase 6 stub).
 
-### Phase 5 — Virtual Graceloader stub
+### Phase 5 — Boot ROM (Phase 2, optional, blocked on dump)
 
-- [ ] 5.1 Add trap stub for the PHY-switch helper returning `false` in
-  `virtual-tanmatsu-graceloader/src/shims/`.
-  *Verify:* virtual build compiles; bridge mode is refused cleanly.
-
-### Phase 6 — Boot ROM (Phase 2, optional, blocked on dump)
-
-- [ ] 6.1 Receive the ROM dump from the hardware developer; confirm
+- [ ] 5.1 Receive the ROM dump from the hardware developer; confirm
   format, address (`0x1FFF0000`), and length (expected 3328 B).
   *Verify:* file validated before any code depends on it.
-- [ ] 6.2 Load `bootrom.bin` beside `app.so` via
+- [ ] 5.2 Load `bootrom.bin` beside `app.so` via
   `graceloader_get_install_basepath()` into a separate emulator window
   at `0x1FFF0000`; absent file → "boot ROM not installed", fallback.
   *Verify:* without the file, `BOOT_MODE` resets to user flash on
   `1209:d643`; with it, the ROM window is mapped.
-- [ ] 6.3 Model the `BOOT_MODE` latch (`FLASH->STATR` + SYSRST →
+- [ ] 5.3 Model the `BOOT_MODE` latch (`FLASH->STATR` + SYSRST →
   reset vector `0x1FFF0000`).
   *Verify:* `0x40` BOOT_ROM reset enters the ROM, not user flash.
-- [ ] 6.4 Re-enumerate as `1a86:55e0`; route ISP commands
+- [ ] 5.4 Re-enumerate as `1a86:55e0`; route ISP commands
   (`0xa1`–`0xa7`, 56 B chunks, 256 B pages, 1024 B sectors, 8-sector
   min erase) through the FPEC flash model into `badge.flash`.
   *Verify:* flashing test (section 12.4); item store / persist at
   `0xF400` preserved.
-- [ ] 6.5 Model the ~4.6–5 s no-host timeout returning to user flash.
+- [ ] 5.5 Model the ~4.6–5 s no-host timeout returning to user flash.
   *Verify:* idle ROM resets back to `1209:d643`.
+
+### Phase 6 — Virtual Graceloader stub
+
+Deferred until after Boot ROM (Phase 5): the ROM work may still change
+USB/BOOT_MODE handling, and the stub's behaviour should be finalised
+against the finished bridge, not against an interim version.
+
+- [ ] 6.1 Add trap stub for the PHY-switch helper returning `false` in
+  `virtual-tanmatsu-graceloader/src/shims/`.
+  *Verify:* virtual build compiles; bridge mode is refused cleanly.
 
 ### Phase 7 — Release
 
