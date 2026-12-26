@@ -315,12 +315,18 @@ static void press_button(unsigned index, bool down) {
         s_pressed &= ~(1u << index);
 }
 
+static void toggle_usb_mode(void);
+
 static void handle_event(bsp_input_event_t const* event) {
     switch (event->type) {
         case INPUT_EVENT_TYPE_NAVIGATION: {
             bsp_input_navigation_key_t key = event->args_navigation.key;
             if (key == BSP_INPUT_NAVIGATION_KEY_F1) {
                 s_quit = true;
+                return;
+            }
+            if (key == BSP_INPUT_NAVIGATION_KEY_F2 && event->args_navigation.state != 0) {
+                toggle_usb_mode();
                 return;
             }
             int index = button_for_key(key);
@@ -488,6 +494,17 @@ static void switch_to_bridge(void) {
     ESP_LOGI(TAG, "USB bridge active: badge as 1209:d643");
 }
 
+static void switch_to_debug(void);
+
+// F2: switch between the debug console and the badge USB bridge.
+static void toggle_usb_mode(void) {
+    if (usb_bridge_active())
+        switch_to_debug();
+    else
+        switch_to_bridge();
+    badge_view_set_usb_bridge(usb_bridge_active());
+}
+
 // Give the PHY back to the debug console.
 static void switch_to_debug(void) {
     if (!usb_bridge_active()) return;
@@ -571,8 +588,10 @@ static bool console_line(char const* line) {
         hh_bench_interp();
     } else if (strcmp(verb, "USBBRIDGE") == 0) {
         switch_to_bridge();
+        badge_view_set_usb_bridge(usb_bridge_active());
     } else if (strcmp(verb, "USBDEBUG") == 0) {
         switch_to_debug();
+        badge_view_set_usb_bridge(usb_bridge_active());
     } else {
         ESP_LOGW(TAG, "unknown command '%s'", verb);
     }

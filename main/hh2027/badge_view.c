@@ -126,13 +126,14 @@ typedef struct {
     char     cycles[20];
     char     insns[20];
     char     resets[16];
+    char     usb[24];
     char     state[64];
     hh_col_t state_col;
 } panel_text_t;
 
-static char const* const KEY_NAMES[]   = {"Return/Space", "Up / Left", "Down / Right", "Backspace", "F1"};
-static char const* const KEY_LETTERS[] = {"A", "C", "D", "B", ""};
-static char const* const KEY_ACTIONS[] = {"menu, select", "previous", "next", "back, brightness", "quit to launcher"};
+static char const* const KEY_NAMES[]   = {"Return/Space", "Up / Left", "Down / Right", "Backspace", "F1", "F2"};
+static char const* const KEY_LETTERS[] = {"A", "C", "D", "B", "", ""};
+static char const* const KEY_ACTIONS[] = {"menu, select", "previous", "next", "back, brightness", "quit to launcher", "toggle USB bridge"};
 #define KEY_LINES ((unsigned)(sizeof KEY_NAMES / sizeof KEY_NAMES[0]))
 
 static const char* mode_name(unsigned mode) {
@@ -197,7 +198,7 @@ static void layout(panel_t* p, view_t* v, int width, int height, int panel_w) {
 
     p->status_y   = y;
     p->status_dy  = p->status_size + 6;
-    y            += 9 * p->status_dy;
+    y            += 10 * p->status_dy;
     p->state_y    = y;
     y            += p->status_size + 20;
 
@@ -210,6 +211,8 @@ static void layout(panel_t* p, view_t* v, int width, int height, int panel_w) {
     p->key_dy  = p->key_size + 6;
     p->held_y  = y + (int)KEY_LINES * p->key_dy + 12;
 }
+
+static bool s_usb_bridge;
 
 // What the core is doing, turned into words. Cheap enough to do every time the
 // panel looks; what costs is drawing them.
@@ -235,6 +238,7 @@ static void build_text(panel_text_t* out, badge_status const* st) {
     snprintf(out->cycles, sizeof out->cycles, "%.1f Mc", (double)st->cycles / 1e6);
     snprintf(out->insns, sizeof out->insns, "%.1f M", (double)st->insns / 1e6);
     snprintf(out->resets, sizeof out->resets, "%" PRIu32, st->resets);
+    snprintf(out->usb, sizeof out->usb, "%s", s_usb_bridge ? "badge 1209:d643" : "debug console");
 
     if (st->faulted) {
         snprintf(out->state, sizeof out->state, "FAULT cause %" PRIu32 " @ %08" PRIx32, st->fault_cause, st->fault_pc);
@@ -249,12 +253,12 @@ static void build_text(panel_text_t* out, badge_status const* st) {
 }
 
 static void draw_status_block(hh_fb_t* dst, panel_t const* p, panel_text_t const* t) {
-    static char const* const labels[9] = {"mode", "name",   "brightness", "item",  "rows/s",
-                                          "cpi",  "cycles", "insns",      "resets"};
-    char const* values[9] = {t->mode, t->name, t->brightness, t->item, t->rows, t->cpi, t->cycles, t->insns, t->resets};
+    static char const* const labels[10] = {"mode", "name",   "brightness", "item",  "rows/s",
+                                           "cpi",  "cycles", "insns",      "resets", "usb"};
+    char const* values[10] = {t->mode, t->name, t->brightness, t->item, t->rows, t->cpi, t->cycles, t->insns, t->resets, t->usb};
 
     int y = p->status_y;
-    for (unsigned i = 0; i < 9; i++) {
+    for (unsigned i = 0; i < 10; i++) {
         hh_text_draw(dst, COL_DIM, p->tx, y, labels[i], p->status_size);
         hh_text_draw(dst, COL_TEXT, p->tx + p->value_dx, y, values[i], p->status_size);
         y += p->status_dy;
@@ -480,6 +484,8 @@ static void ensure_layout(hh_fb_t const* fb, badge_status const* status) {
     s_laid_w = width;
     s_laid_h = height;
 }
+
+void badge_view_set_usb_bridge(bool active) { s_usb_bridge = active; }
 
 void badge_view_init(hh_fb_t const* fb) {
     ensure_layout(fb, badge_get_status());

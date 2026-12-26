@@ -1033,7 +1033,6 @@ static uint32_t irq_poll(rv32_t* cpu) {
     int irq = (cpu->mstatus & HH_MSTATUS_MIE) ? pick_irq() : -1;
     if (irq >= 0) {
         irq_clear((unsigned)irq);
-        if (irq == CH643_IRQ_USBFS)
         return 0x80000000u | (uint32_t)irq;
     }
 

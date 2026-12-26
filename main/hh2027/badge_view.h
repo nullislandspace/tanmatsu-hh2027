@@ -6,6 +6,7 @@
 // the four buttons the host is holding (bit0 = BTN1), so the screen can show
 // which of the badge's buttons a key press went to.
 #pragma once
+#include <stdbool.h>
 #include "badge.h"
 #include "ch643.h"
 #include "hh_raster.h"
@@ -13,6 +14,9 @@
 // Lay the screen out for fb and render the static picture into the back
 // buffer. Call it once, after fb's size, orientation and byte order are final.
 void badge_view_init(hh_fb_t const* fb);
+
+// Say which interface the USB PHY currently serves, so the panel can show it.
+void badge_view_set_usb_bridge(bool active);
 
 // Start a frame: queue the PPA copy that puts the static picture over the
 // whole of fb, and nothing else. Call it as early in the frame as possible --
