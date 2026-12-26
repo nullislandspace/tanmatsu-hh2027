@@ -52,9 +52,9 @@ int main(void) {
     mmio_write(USBFS_BASE + 0x20 + 1 * 4, 2, 3);
     mmio_write(USBFS_BASE + 0x22 + 1 * 4, 1, USBFS_UEP_T_RES_ACK);
     uint8_t out[64];
-    CHECK(ch643_usbfs_take_tx(1, out, sizeof out), "take_tx EP1 has data");
+    CHECK(ch643_usbfs_take_tx(1, out, sizeof out) == 3, "take_tx EP1 returns length 3");
     CHECK(memcmp(out, "XYZ", 3) == 0, "take_tx EP1 data is XYZ");
-    CHECK(!ch643_usbfs_take_tx(1, out, sizeof out), "take_tx EP1 empty after take");
+    CHECK(ch643_usbfs_take_tx(1, out, sizeof out) == 0, "take_tx EP1 empty after take");
     CHECK((mmio_read(USBFS_BASE + USBFS_INT_FG_OFF, 2) & 0xFFu) == USBFS_UIF_TRANSFER,
           "INT_FG TRANSFER set on drain");
     CHECK(((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 2) >> 12) & 0x3u) == USBFS_TOKEN_IN,

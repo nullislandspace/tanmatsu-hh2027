@@ -1177,11 +1177,11 @@ bool ch643_usbfs_host_out(unsigned ep, const uint8_t* data, unsigned len) {
 
 // Take a drained bulk IN packet (guest USBFS_SendEndpoint). Returns false
 // if the endpoint has nothing pending.
-bool ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max) {
-    if (ep >= USBFS_EP_MAX || !m.usbfs.tx_ready[ep] || m.usbfs.tx_len[ep] > max) return false;
+unsigned ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max) {
+    if (ep >= USBFS_EP_MAX || !m.usbfs.tx_ready[ep] || m.usbfs.tx_len[ep] > max) return 0;
     memcpy(out, m.usbfs.tx_buf[ep], m.usbfs.tx_len[ep]);
     m.usbfs.tx_ready[ep] = false;
-    return true;
+    return m.usbfs.tx_len[ep];
 }
 
 void ch643_usbfs_bus_reset(void) {

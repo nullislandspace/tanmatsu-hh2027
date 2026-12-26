@@ -17,6 +17,7 @@ set(APP_SOURCES
     main/hh2027/badge.c
     main/hh2027/badge_view.c
     main/hh2027/ch643.c
+    main/hh2027/usb_bridge.c
     main/hh2027/ppa_layer.c
     main/hh2027/rv32.c
 )
@@ -164,6 +165,23 @@ if(EXISTS ${TINYUSB_ROOT}/espressif__esp_tinyusb/tinyusb.c
     set(TINYUSB_OBJS "$<JOIN:$<TARGET_OBJECTS:tinyusb_obj>, > $<JOIN:$<TARGET_OBJECTS:esp_tinyusb_obj>, >")
     list(APPEND TINYUSB_DEPS tinyusb_obj esp_tinyusb_obj
         $<TARGET_OBJECTS:tinyusb_obj> $<TARGET_OBJECTS:esp_tinyusb_obj>)
+    # The bridge (main/hh2027/usb_bridge.c) needs the TinyUSB headers.
+    target_include_directories(app_obj PRIVATE
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include
+        ${TINYUSB_ROOT}/espressif__esp_tinyusb/include_private
+        ${TINYUSB_ROOT}/espressif__tinyusb/src
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/device
+        ${TINYUSB_ROOT}/espressif__tinyusb/src/class/vendor)
+    target_compile_definitions(app_obj PRIVATE HAVE_TINYUSB_BRIDGE=1)
+    # The bridge also needs the vendor config so the buffered vendor
+    # API (tud_vendor_available/read/write_flush) is declared.
+    target_compile_definitions(app_obj PRIVATE
+        CONFIG_TINYUSB_VENDOR_COUNT=1
+        CONFIG_TINYUSB_VENDOR_RX_BUFSIZE=256
+        CONFIG_TINYUSB_VENDOR_TX_BUFSIZE=256
+        CONFIG_TINYUSB_VENDOR_EPSIZE=64
+        CONFIG_TINYUSB_MODE_DMA=1
+        CONFIG_TINYUSB_DEBUG_LEVEL=0)
 endif()
 
 # Collect object files into a list file, then link via a response file

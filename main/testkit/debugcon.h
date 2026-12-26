@@ -48,6 +48,14 @@ typedef struct {
 // `id` must point at storage that outlives the call (a static).
 void debugcon_start(debugcon_identity_t const* id);
 
+// Stop the listener task and uninstall the USB-serial/JTAG driver,
+// freeing the USB PHY for a device controller. Waits up to 3 s for the
+// task to exit. Returns true when the driver is uninstalled.
+bool debugcon_stop(void);
+
+// Restart the listener task with the identity from the last debugcon_start.
+void debugcon_restart(void);
+
 // Take the next queued command line, if any, without blocking.
 bool debugcon_poll(char out[DEBUGCON_LINE_MAX]);
 

@@ -34,6 +34,7 @@
 #include "hal/lcd_types.h"
 #include "hh_raster.h"
 #include "hh_text.h"
+#include "usb_bridge.h"
 #include "nvs_flash.h"
 #include "portmacro.h"
 
@@ -467,11 +468,43 @@ static void mkdir_parents(char const* path) {
     mkdir(copy, 0777);
 }
 
+// Take the single USB PHY for the badge bridge (1209:d643): stop the
+// debug console first, then select the device PHY, then install TinyUSB.
+// On any failure, give the PHY back and restart the debug console.
+static void switch_to_bridge(void) {
+    if (usb_bridge_active()) return;
+    debugcon_stop();
+    if (!graceloader_usb_phy_select(1)) {
+        ESP_LOGW(TAG, "usb_phy_select(1) failed, staying on debug console");
+        debugcon_restart();
+        return;
+    }
+    if (!usb_bridge_start()) {
+        ESP_LOGW(TAG, "usb_bridge_start failed, returning to debug console");
+        graceloader_usb_phy_select(0);
+        debugcon_restart();
+        return;
+    }
+    ESP_LOGI(TAG, "USB bridge active: badge as 1209:d643");
+}
+
+// Give the PHY back to the debug console.
+static void switch_to_debug(void) {
+    if (!usb_bridge_active()) return;
+    usb_bridge_stop();
+    if (!graceloader_usb_phy_select(0)) {
+        ESP_LOGW(TAG, "usb_phy_select(0) failed");
+        return;
+    }
+    debugcon_restart();
+    ESP_LOGI(TAG, "back on debug console");
+}
+
 // The test kit knows PING/RUN/EXIT/BADGELINK; these are this app's own. It
 // only queues a line it recognises, so it asks here before calling
 // console_line() with it.
 static bool console_handles(char const* line) {
-    static char const* const verbs[] = {"SHOT", "WAIT", "KEY", "CPI", "STATUS", "RESET", "SAVE", "MEM", "BENCH"};
+    static char const* const verbs[] = {"SHOT", "WAIT", "KEY", "CPI", "STATUS", "RESET", "SAVE", "MEM", "BENCH", "USBBRIDGE", "USBDEBUG"};
     for (unsigned i = 0; i < sizeof verbs / sizeof verbs[0]; i++) {
         size_t len = strlen(verbs[i]);
         if (strncmp(line, verbs[i], len) == 0 && (line[len] == '\0' || line[len] == ' ')) return true;
@@ -536,6 +569,10 @@ static bool console_line(char const* line) {
         // Blocks the loop for a couple of seconds: the badge stands still while
         // the interpreter is being timed against three kinds of memory.
         hh_bench_interp();
+    } else if (strcmp(verb, "USBBRIDGE") == 0) {
+        switch_to_bridge();
+    } else if (strcmp(verb, "USBDEBUG") == 0) {
+        switch_to_debug();
     } else {
         ESP_LOGW(TAG, "unknown command '%s'", verb);
     }
@@ -747,6 +784,7 @@ void app_main(void) {
 
     while (!s_quit) {
         pump_input();
+        usb_bridge_pump();
 #ifdef HH_TESTKIT
         pump_console();
 #endif

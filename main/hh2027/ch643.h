@@ -78,7 +78,8 @@ unsigned ch643_debug_take(char* out, unsigned max);
 // buffer and raise IRQ 45, as the hardware would.
 bool ch643_usbfs_host_out(unsigned ep, const uint8_t* data, unsigned len);
 // Take a drained bulk IN packet (guest USBFS_SendEndpoint). False if empty.
-bool ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max);
+// Returns the packet length, 0 if empty.
+unsigned ch643_usbfs_take_tx(unsigned ep, uint8_t* out, unsigned max);
 // Raise the USB bus-reset interrupt flag (host bus reset).
 void ch643_usbfs_bus_reset(void);
 

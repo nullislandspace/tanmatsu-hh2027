@@ -44,6 +44,8 @@ typedef struct {
 static QueueHandle_t              s_queue;
 static volatile bool              s_busy;
 static debugcon_identity_t const* s_id;
+static TaskHandle_t              s_task;
+static volatile bool              s_stop;
 
 // The host matches "git" against the build it expects, so a stale app on
 // the badge is caught before its results are believed; "scene" is what
@@ -94,6 +96,7 @@ static void handle_line(char const* line) {
 
 static void debugcon_task(void* arg) {
     (void)arg;
+    s_task = NULL;
     usb_serial_jtag_driver_config_t config = {
         .rx_buffer_size = 512,
         .tx_buffer_size = 1024,
@@ -108,8 +111,10 @@ static void debugcon_task(void* arg) {
     char   line[DEBUGCON_LINE_MAX];
     size_t len = 0;
     for (;;) {
+        if (s_stop) break;
         uint8_t   buf[READ_CHUNK];
         int const n = usb_serial_jtag_read_bytes(buf, sizeof(buf), BANNER_PERIOD);
+        if (s_stop) break;
         if (n <= 0) {
             if (!s_busy) debugcon_hello("READY");
             continue;
@@ -128,12 +133,35 @@ static void debugcon_task(void* arg) {
             }
         }
     }
+    usb_serial_jtag_driver_uninstall();
+    s_task = NULL;
+    vTaskDelete(NULL);
 }
 
 void debugcon_start(debugcon_identity_t const* id) {
     s_id    = id;
     s_queue = xQueueCreate(4, sizeof(cmd_t));
-    xTaskCreate(debugcon_task, "debugcon", 4096, NULL, 4, NULL);
+    s_stop  = false;
+    xTaskCreate(debugcon_task, "debugcon", 4096, NULL, 4, &s_task);
+}
+
+bool debugcon_stop(void) {
+    if (!s_task) return true;
+    s_stop = true;
+    for (int i = 0; i < 30 && s_task; i++) vTaskDelay(pdMS_TO_TICKS(100));
+    if (s_task) {
+        ESP_LOGW(TAG, "debugcon task did not exit, killing it");
+        vTaskDelete(s_task);
+        s_task = NULL;
+        usb_serial_jtag_driver_uninstall();
+    }
+    return true;
+}
+
+void debugcon_restart(void) {
+    if (!s_id) return;
+    s_stop = false;
+    xTaskCreate(debugcon_task, "debugcon", 4096, NULL, 4, &s_task);
 }
 
 bool debugcon_poll(char out[DEBUGCON_LINE_MAX]) {
