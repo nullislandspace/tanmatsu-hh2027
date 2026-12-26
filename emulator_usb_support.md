@@ -394,14 +394,14 @@ based on code existing alone.
 | Phase | Steps | Done | Status |
 |---|---|---|---|
 | 1. Graceloader PHY-switch helper | 1.1–1.4 | 4/4 | Done |
-| 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 0/5 | Not started |
+| 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 1/5 | In progress |
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
 | 4. Bridge switch in the app | 4.1–4.3 | 0/3 | Not started |
 | 5. Boot ROM (Phase 2, optional) | 5.1–5.5 | 0/5 | Blocked: ROM dump not yet received |
 | 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after Boot ROM, which may still change USB/BOOT_MODE handling |
 | 7. Release | 7.1–7.3 | 0/3 | Not started |
 
-Total: 6/22 steps done.
+Total: 7/22 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -423,9 +423,12 @@ Total: 6/22 steps done.
 
 ### Phase 2 — App TinyUSB bridge (Phase 1, badge `1209:d643`)
 
-- [ ] 2.1 Add `esp_tinyusb` + `tinyusb` as OBJECT libraries folded into
   `app.so`; vendor `-D` config only on the tinyusb objects.
   *Verify:* `make` builds `app.so`; rest of the app build unchanged.
+- [x] 2.1 Add `esp_tinyusb` + `tinyusb` as OBJECT libraries folded into
+  `app.so`; vendor `-D` config only on the tinyusb objects.
+  *Verify:* `make` builds `app.so`; rest of the app build unchanged.
+  Done: committed `ee94005`; `make verify` passes.
 - [ ] 2.2 Implement `1209:d643` descriptors (WebUSB vendor code `0x01`,
   BOS WebUSB/MS OS 2.0, URL, serial) and vendor bulk IN/OUT callbacks
   feeding the USBFS model.
@@ -523,3 +526,4 @@ against the finished bridge, not against an interim version.
 Record each completed step here (date, repo, commit, verification):
 
 - 2026-12-22: Phase 1 done — graceloader `9ccf9c4` (helper + metadata 2.9.2/rev 23), template `6c4ef69` (sync-template), hh2027 rebased `981e4f7` and force-pushed; `make verify` passes, symbol present in ELF.
+- 2026-12-26: Phase 2.1 done — `ee94005` (TinyUSB OBJECT libs). Bridge code committed `d7ec03e` (descriptors, buffered vendor pump, switch, `debugcon_stop`); `make verify` exit 0, `app.so` 78850 text / 184389 bss, host `usbfs_test` passes. Steps 2.2–2.5, 3.2, 3.4, 4.1–4.3 remain unchecked until hardware/guest verification.
