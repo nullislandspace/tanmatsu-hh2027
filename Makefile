@@ -199,7 +199,7 @@ emu-test: emu-install
 	   n=$$((n+1)); \
 	   echo "--- $$line"; \
 	   out=$$(mktemp); \
-	   printf '%s\n' "$$line" | tr ';' '\n' | timeout $(EMU_TEST_SECS) "$(EMU_BIN)" $(EMU_ARGS) > "$$out" 2>&1; \
+	   printf '%s\n' "$$line" | tr ';' '\n' | timeout -k 2 $(EMU_TEST_SECS) "$(EMU_BIN)" $(EMU_ARGS) > "$$out" 2>&1; \
 	   rc=$$?; \
 	   cat "$$out" >> "$(EMU_TEST_LOG)"; \
 	   grep -aE '@@SR-[A-Z]+@@' "$$out" | sed 's/^/    /'; \

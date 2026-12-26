@@ -397,10 +397,10 @@ based on code existing alone.
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
 | 4. Bridge switch in the app | 4.1–4.3 | 3/3 | Done |
 | 5. Host-side WCH ISP (Phase 2) | 5.1–5.5 | 5/5 | Done (hardware-verified 2026-12-26) |
-| 6. Virtual Graceloader stub | 6.1 | 0/1 | In progress |
+| 6. Virtual Graceloader stub | 6.1 | 1/1 | Done (virtual-verified 2026-12-26) |
 | 7. Release | 7.1–7.3 | 3/3 | Done (released by user) |
 
-Total: 22/25 steps done.
+Total: 23/25 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -515,12 +515,15 @@ authenticity; it is optional and never distributed.
 
 ### Phase 6 — Virtual Graceloader stub
 
-In progress (2026-12-26): Phase 5 host-side ISP is done, so the stub can
-now be finalised against the finished bridge. Stub code already exists
-uncommitted in `../virtual-tanmatsu-graceloader`; remaining: commit
-selectively and verify `make emu-run EMU_SECS=15`.
+Done (2026-12-26): selectively committed in
+`virtual-tanmatsu-graceloader` `3a7c75a` (only hh2027-needed hunks;
+other-app work left uncommitted). Verified with `make emu-run
+EMU_SECS=15` (app loads, `nametag` runs) and `make emu-test` driving
+`USBBRIDGE`: the stub returns `false`, the app logs
+`usb_phy_select(1) failed, staying on debug console`, then `STATUS`
+and `EXIT` work — debug console intact, no crash/hang.
 
-- [ ] 6.1 Add trap stub for the PHY-switch helper returning `false` in
+- [x] 6.1 Add trap stub for the PHY-switch helper returning `false` in
   `virtual-tanmatsu-graceloader/src/shims/`.
   *Verify:* virtual build compiles; bridge mode is refused cleanly.
 
@@ -553,3 +556,4 @@ Record each completed step here (date, repo, commit, verification):
 - 2026-12-26: Phase 5 hardware-verified (uncommitted, `app.so` 81984 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643; `BOOT_ROM` 0x40 -> 1a86:55e0; IDENTIFY chip 0x10/type 0x24, READ_CONFIG UID 3a7b12e455c9219d/RDPR a5/version 2.60, ISP_KEY sum 0x48 all matched. Full flash of ledmatrix.bin (99 pages, 25 sectors): program + verify all pages, ISP_END reply OK, badge restored as 1209:d643 with identical `badge.py list` state (serial 12345678, 0 items, 31744 free, API 10) — persist/item store preserved. Idle ISP timeout restored 1209:d643. Found and fixed: status replies must be 6 bytes (`status, 0x00`), not 5. Temporary /sd/usb_bridge.log diagnostics removed. Steps 5.1–5.5 marked done.
 
 - 2026-12-26: Phase 4 marked complete by user (4.2/4.3 code in place, hardware-verified both ways); Phase 7 release marked complete (app released by user; metadata revision 4). Phase 6 virtual stub now in progress.
+- 2026-12-26: Phase 6 done — `virtual-tanmatsu-graceloader` `3a7c75a` (selective hh2027 hunks only). `make emu-run EMU_SECS=15` loads app and runs `nametag`; `make emu-test` with `USBBRIDGE` logs `usb_phy_select(1) failed, staying on debug console`, then `STATUS`/`EXIT` work cleanly. Also fixed `Makefile` `emu-test` to `timeout -k 2` (plain `timeout` hung when the emulator ignored SIGTERM). Dashboard 23/25; remaining: Phase 3.2/3.4.
