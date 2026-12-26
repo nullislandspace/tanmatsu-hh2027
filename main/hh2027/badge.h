@@ -34,6 +34,9 @@ typedef struct {
 bool badge_boot(const uint8_t* image, uint32_t len, bool factory_test);
 // Power cycle without touching flash: what jump_to_bootloader's reset means.
 void badge_reset(void);
+// True while the reset went to the boot ROM (BOOT_MODE latched): the guest
+// is parked and the host-side ISP (usb_bridge) owns the USB bus.
+bool badge_isp_active(void);
 
 // Run the badge until its own clock advances `virtual_ms` milliseconds.
 // Returns false when the badge parked itself in standby or asked for a reset.

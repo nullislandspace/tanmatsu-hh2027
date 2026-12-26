@@ -47,6 +47,9 @@ uint8_t* ch643_flash(void);  // the flash array, for saving and seeding
 rv32_t*   ch643_cpu(void);
 rv32_stop ch643_run(uint64_t insns);
 bool      ch643_needs_reset(void);  // jump_to_bootloader asked for a system reset
+// True when FLASH->STATR was written with BOOT_MODE before the reset: the
+// reset goes to the boot ROM (host-side ISP), not to user flash.
+bool      ch643_boot_mode(void);
 // Something the parked core would wake for: an EXTI event or an enabled,
 // pending interrupt. Used to decide whether standby()'s WFE can return.
 bool      ch643_wake_pending(void);

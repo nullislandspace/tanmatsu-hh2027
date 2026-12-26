@@ -36,6 +36,7 @@ static uint32_t     s_cpi_q4;       // the governor's cpi, in 1/16ths (see badge
 static uint32_t     s_fixed_cpi;    // 0: the governor owns cycles_per_insn
 static uint32_t     s_slice_insns;  // what the last badge_run_ms really ran
 static bool         s_flash_seen;   // the badge's flash came from a file, not from nothing
+static bool         s_isp;         // parked in boot-ROM (ISP) mode
 
 static uint32_t get32(const uint8_t* p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -124,12 +125,18 @@ bool badge_boot(const uint8_t* image, uint32_t len, bool factory_test) {
 // jump_to_bootloader's system reset: RAM and peripherals start over, flash
 // keeps whatever store.c and persist.c wrote.
 void badge_reset(void) {
+    s_isp = false;
     uint32_t cpi = s.cpi, resets = s.resets + 1;
     ch643_power_on();
     start_running(cpi, resets);
 }
 
+bool badge_isp_active(void) {
+    return s_isp;
+}
+
 bool badge_run_ms(uint32_t virtual_ms) {
+    if (s_isp) return false;  // parked: host-side ISP owns the bus
     rv32_t*  cpu        = ch643_cpu();
     uint64_t target     = cpu->cycles + (uint64_t)virtual_ms * BADGE_CYCLES_PER_MS;
     uint64_t first_insn = cpu->insns;
@@ -137,6 +144,15 @@ bool badge_run_ms(uint32_t virtual_ms) {
 
     for (;;) {
         if (ch643_needs_reset()) {  // the boot ROM just waits for USB: start over
+            if (ch643_boot_mode()) {
+                // Reset into the boot ROM: park the guest, host-side ISP
+                // (usb_bridge) takes over the USB bus until ISP_END/timeout.
+                uint32_t cpi = s.cpi, resets = s.resets + 1;
+                ch643_power_on();
+                start_running(cpi, resets);
+                s_isp = true;
+                break;
+            }
             badge_reset();
             target     = cpu->cycles + (uint64_t)virtual_ms * BADGE_CYCLES_PER_MS;
             first_insn = cpu->insns;

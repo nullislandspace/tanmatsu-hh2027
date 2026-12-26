@@ -368,9 +368,8 @@ they arrive via the template rebase.
 
 ## 13. Open questions and risks
 
-- Boot ROM dump format/address/length are unknown until the hardware
-  developer sends it (expected in days). The design assumes a raw
-  3328-byte image at `0x1FFF0000`; confirm before implementing Phase 2.
+- Boot-ROM execution was superseded 2026-12-26 by host-side WCH ISP
+  (Phase 5): no dump, no `0x1FFF0000` window, no reset-vector modelling.
 - DWC teardown correctness: `tusb_deinit` + `usb_del_phy` after
   `tinyusb_task_stop` is unverified on hardware; if the PHY state is
   wrong after uninstall, switching back to the debug console may fail.
@@ -378,9 +377,9 @@ they arrive via the template rebase.
   `read_bytes` loop) are the fragile points of the switch sequence.
 - Serial number: whether the guest sets it via USBFS or the bridge
   should generate a stable serial; decide during implementation.
-- `BOOT_MODE` latch persistence across resets and the ROM's exact
-  reset-vector layout are unknown until the dump arrives; Phase 2 stays
-  blocked on that input, Phase 1 does not.
+- `BOOT_MODE` latch is now a host-side flag in `ch643.c` (set by
+  `FLASH->STATR` `0x4000` write, cleared on `ch643_power_on`); the guest
+  is parked while ISP runs instead of following a reset vector.
 
 ## 14. Implementation progress
 
@@ -397,11 +396,11 @@ based on code existing alone.
 | 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 5/5 | Done |
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
 | 4. Bridge switch in the app | 4.1–4.3 | 1/3 | In progress |
-| 5. Boot ROM (Phase 2, optional) | 5.1–5.5 | 0/5 | Blocked: ROM dump not yet received |
-| 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after Boot ROM, which may still change USB/BOOT_MODE handling |
+| 5. Host-side WCH ISP (Phase 2) | 5.1–5.5 | 5/5 | Done (hardware-verified 2026-12-26) |
+| 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after host-side ISP, which may still change USB/BOOT_MODE handling |
 | 7. Release | 7.1–7.3 | 0/3 | Not started |
 
-Total: 12/22 steps done.
+Total: 17/22 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -478,26 +477,36 @@ Total: 12/22 steps done.
   *Verify:* virtual `make emu-run EMU_SECS=15` stays on debug console
   (needs the Phase 6 stub).
 
-### Phase 5 — Boot ROM (Phase 2, optional, blocked on dump)
+### Phase 5 — Host-side WCH ISP (Phase 2, no boot-ROM dump needed)
 
-- [ ] 5.1 Receive the ROM dump from the hardware developer; confirm
-  format, address (`0x1FFF0000`), and length (expected 3328 B).
-  *Verify:* file validated before any code depends on it.
-- [ ] 5.2 Load `bootrom.bin` beside `app.so` via
-  `graceloader_get_install_basepath()` into a separate emulator window
-  at `0x1FFF0000`; absent file → "boot ROM not installed", fallback.
-  *Verify:* without the file, `BOOT_MODE` resets to user flash on
-  `1209:d643`; with it, the ROM window is mapped.
-- [ ] 5.3 Model the `BOOT_MODE` latch (`FLASH->STATR` + SYSRST →
-  reset vector `0x1FFF0000`).
-  *Verify:* `0x40` BOOT_ROM reset enters the ROM, not user flash.
-- [ ] 5.4 Re-enumerate as `1a86:55e0`; route ISP commands
-  (`0xa1`–`0xa7`, 56 B chunks, 256 B pages, 1024 B sectors, 8-sector
-  min erase) through the FPEC flash model into `badge.flash`.
+Decision (2026-12-26): flashing is implemented host-side in `usb_bridge`,
+not by executing the boot ROM. The protocol is fully documented
+(`docs/FIRMWARE_UPDATE.md` + `webui/wchisp.js`). A dump would only add
+authenticity; it is optional and never distributed.
+
+- [x] 5.1 Latch `FLASH->STATR` `BOOT_MODE` (`0x4000`) in `ch643.c`;
+  `badge_run_ms` parks the guest on reset with the latch set
+  (`badge_isp_active()`), instead of restarting user flash.
+  *Verify:* `0x40` BOOT_ROM reset parks the guest; screen stops, USB
+  switches to `1a86:55e0`.
+- [x] 5.2 Re-enumerate as `1a86:55e0` (second TinyUSB descriptor set:
+  EP2 OUT `0x02` / IN `0x82`, 64 B, no WebUSB/BOS) via
+  `usb_bridge_enter_isp()` (driver uninstall + reinstall).
+  *Verify:* host sees `1a86:55e0` after `BOOT_ROM`.
+- [x] 5.3 ISP state machine in `usb_bridge` (`0xa1`–`0xa7`): fixed UID /
+  chip id `0x10`, `deriveKey` formula, 256-byte page buffer flushed on
+  full / short / empty, verify-mismatch latch until erase, writes
+  directly to `ch643_flash()`.
+  *Verify:* `IDENTIFY` / `READ_CONFIG` / `ISP_KEY` replies match
+  `wchisp.js` expectations.
+- [x] 5.4 `0xa2` ISP_END (reason 1) replies, then
+  `usb_bridge_exit_isp()` restores `1209:d643` and `badge_reset()` runs
+  the new firmware from `badge.flash`.
   *Verify:* flashing test (section 12.4); item store / persist at
-  `0xF400` preserved.
-- [ ] 5.5 Model the ~4.6–5 s no-host timeout returning to user flash.
-  *Verify:* idle ROM resets back to `1209:d643`.
+  `0xF400` preserved; new firmware runs.
+- [x] 5.5 ~4.6 s no-host timeout in ISP mode resets to user flash and
+  restores `1209:d643` (panel re-triggers `BOOT_ROM`).
+  *Verify:* idle ISP returns to `1209:d643` after ~4.6 s.
 
 ### Phase 6 — Virtual Graceloader stub
 
@@ -532,3 +541,4 @@ Record each completed step here (date, repo, commit, verification):
 
 - 2026-12-26: Clean build hardware-verified (HEAD 3593ef9 + uncommitted alias/pump/exit changes, diagnostics/timeout removed, `make verify` exit 0, `app.so` 79100 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643 (no tty), `badge.py list/brightness/name` real data, F1 exit -> launcher (two 303a:1001 ttys), `make mode_badgelink` x2 -> 16d0:0f9a. Steps 2.2–2.5, 4.1 marked done. 3.2, 3.4, 4.2 (USBDEBUG return, repeated switching), 4.3 still unchecked.
 - 2026-12-26: Flash hooks committed `c373c0c` (FPEC erase deferred to STRT, badge_boot fresh-only, CH643_RAM_SIZE 0x2000->0x5000). Hardware-verified: `make install`, `make run`, `USBBRIDGE` -> 1209:d643; eye.hhapp (7032 B) already stored as item 0, `badge.py run 0` -> mode app, eye animation running on screen, no fault codes. Text item-store add/run/delete/erase verified earlier; name/brightness read back as '' / 32 in this run.
+- 2026-12-26: Phase 5 hardware-verified (uncommitted, `app.so` 81984 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643; `BOOT_ROM` 0x40 -> 1a86:55e0; IDENTIFY chip 0x10/type 0x24, READ_CONFIG UID 3a7b12e455c9219d/RDPR a5/version 2.60, ISP_KEY sum 0x48 all matched. Full flash of ledmatrix.bin (99 pages, 25 sectors): program + verify all pages, ISP_END reply OK, badge restored as 1209:d643 with identical `badge.py list` state (serial 12345678, 0 items, 31744 free, API 10) — persist/item store preserved. Idle ISP timeout restored 1209:d643. Found and fixed: status replies must be 6 bytes (`status, 0x00`), not 5. Temporary /sd/usb_bridge.log diagnostics removed. Steps 5.1–5.5 marked done.

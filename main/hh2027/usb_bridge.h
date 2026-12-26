@@ -13,3 +13,11 @@ bool usb_bridge_start(void);
 void usb_bridge_stop(void);
 bool usb_bridge_active(void);
 void usb_bridge_pump(void);
+// Host-side WCH ISP (1a86:55e0): entered when the guest resets with
+// FLASH->STATR BOOT_MODE latched (badge_isp_active()). The guest is parked;
+// usb_bridge_pump() answers ISP commands directly, writing ch643_flash().
+// usb_bridge_exit_isp() restores 1209:d643; the caller then badge_reset().
+bool usb_bridge_enter_isp(void);
+bool usb_bridge_isp_mode(void);
+bool usb_bridge_isp_exit_pending(void);
+bool usb_bridge_exit_isp(void);

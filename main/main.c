@@ -509,6 +509,7 @@ static void toggle_usb_mode(void) {
 static void switch_to_debug(void) {
     if (!usb_bridge_active()) return;
     usb_bridge_stop();
+    if (badge_isp_active()) badge_reset();  // leave boot-ROM park, back to user flash
     if (!graceloader_usb_phy_select(0)) {
         ESP_LOGW(TAG, "usb_phy_select(0) failed");
         return;
@@ -804,6 +805,11 @@ void app_main(void) {
     while (!s_quit) {
         pump_input();
         usb_bridge_pump();
+        // BOOT_MODE reset: guest parked in boot ROM, host-side ISP owns USB.
+        if (badge_isp_active() && !usb_bridge_isp_mode() && usb_bridge_active())
+            usb_bridge_enter_isp();
+        if (usb_bridge_isp_exit_pending() && usb_bridge_exit_isp())
+            badge_reset();  // ISP_END / no-host timeout: back into user flash
 #ifdef HH_TESTKIT
         pump_console();
 #endif

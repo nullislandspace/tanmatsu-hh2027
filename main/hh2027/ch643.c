@@ -65,6 +65,7 @@
 #define FLASH_STATR_BSY      0x01u
 #define FLASH_STATR_EOP      0x20u
 #define FLASH_STATR_WRPRTERR 0x10u
+#define FLASH_STATR_BOOT_MODE 0x4000u
 #define FLASH_CTLR_STRT      0x40u
 #define FLASH_CTLR_LOCK      0x80u
 #define FLASH_CTLR_FLOCK     0x8000u
@@ -204,6 +205,7 @@ static struct {
 
     uint8_t buttons;  // bit i = BTN(i+1) held down
     bool    needs_reset;
+    bool    boot_mode;  // FLASH->STATR BOOT_MODE latched before SYSRST
 
     char     debug[512];
     unsigned debug_len;
@@ -566,6 +568,9 @@ static void fpec_write(uint32_t off, unsigned size, uint32_t value) {
             break;
         case 0x0c:  // STATR: writing EOP/WRPRTERR clears them
             m.fpec.statr &= ~(value & (FLASH_STATR_EOP | FLASH_STATR_WRPRTERR));
+            if (value & FLASH_STATR_BOOT_MODE) {
+                m.boot_mode = true;
+            }
             break;
         case 0x10: {
             m.fpec.ctlr = value;
@@ -1128,6 +1133,7 @@ void ch643_power_on(void) {
     m.next_row_cycle = 0;
     m.buttons        = 0;
     m.needs_reset    = false;
+    m.boot_mode      = false;
     m.debug_len      = 0;
     m.dmdata1        = 0;
 
@@ -1207,6 +1213,10 @@ void ch643_usbfs_bus_reset(void) {
 
 bool ch643_needs_reset(void) {
     return m.needs_reset;
+}
+
+bool ch643_boot_mode(void) {
+    return m.boot_mode;
 }
 
 const ch643_screen* ch643_screen_state(void) {
