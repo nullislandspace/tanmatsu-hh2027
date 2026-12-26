@@ -394,13 +394,13 @@ based on code existing alone.
 |---|---|---|---|
 | 1. Graceloader PHY-switch helper | 1.1–1.4 | 4/4 | Done |
 | 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 5/5 | Done |
-| 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
+| 3. USBFS model | 3.1–3.4 | 4/4 | Done |
 | 4. Bridge switch in the app | 4.1–4.3 | 3/3 | Done |
 | 5. Host-side WCH ISP (Phase 2) | 5.1–5.5 | 5/5 | Done (hardware-verified 2026-12-26) |
 | 6. Virtual Graceloader stub | 6.1 | 1/1 | Done (virtual-verified 2026-12-26) |
 | 7. Release | 7.1–7.3 | 3/3 | Done (released by user) |
 
-Total: 23/25 steps done.
+Total: 25/25 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -450,18 +450,29 @@ Total: 23/25 steps done.
   *Verify:* host harness checks for flag clearing and IRQ gating.
   Done: `tools/host/usbfs_test.c` (INT_FG write-to-clear, INT_EN gating,
   IRQ 45 pend) passes; `make verify` passes.
-- [ ] 3.2 Track `BASE_CTRL`/`UDEV_CTRL` state (reset, pull-up, DMA)
+ - [x] 3.2 Track `BASE_CTRL`/`UDEV_CTRL` state (reset, pull-up, DMA)
   and `UEP*_DMA` / `UEP*_TX_LEN` / `UEP*_CTRL_H` per endpoint.
   *Verify:* guest `FSUSBSetup` sequence leaves the model in the
   expected state.
+  Done: `usbfs_t` tracks `dev_pu_en`/`int_busy`/`dma_en` (BASE_CTRL),
+  `port_en`/`pd_dis` (UDEV_CTRL) and per-EP `ep_rx_en`/`ep_tx_en`
+  (UEP*_MOD); RESET_SIE|CLR_ALL clears derived state, EP enables and
+  `tx_ready[]`. Host test simulates the guest `FSUSBSetup` sequence
+  (reset → EP MOD/DMA → INT_EN → BASE_CTRL → UDEV_CTRL) and asserts
+  the derived state and reset clearing; all 28 host checks pass.
 - [x] 3.3 Bulk OUT delivery into `UEP_BUF(2)` and `USBFS_SendEndpoint`
   drain for EP1 (section 7).
   *Verify:* host harness round-trip; guest `WebUSBBulkDataOut` sees
   the right bytes/length. Done at host level: `usbfs_test.c` checks
   EP2 buffer/`RX_LEN`/`INT_ST` and EP1 drain via `take_tx`; guest
   `WebUSBBulkDataOut` path still to confirm under Phase 2.
-- [ ] 3.4 Confirm DMA1 channel 7 handling is reused, not duplicated.
+- [x] 3.4 Confirm DMA1 channel 7 handling is reused, not duplicated.
   *Verify:* LED matrix path still works (`make emu-run EMU_SECS=15`).
+  Done: DMA1 channel 7 remains the single existing model (`0x40020080`,
+  CFGR EN → synchronous `memmove`, CNTR cleared); host OUT/drain use
+  plain `memcpy` into guest EP buffers. `make verify` passes and
+  `make emu-run EMU_SECS=15` loads `ledmatrix.bin` and runs
+  `boot0`/`nametag` with no leftover emulator.
 
 ### Phase 4 — Bridge switch in the app
 
@@ -557,3 +568,4 @@ Record each completed step here (date, repo, commit, verification):
 
 - 2026-12-26: Phase 4 marked complete by user (4.2/4.3 code in place, hardware-verified both ways); Phase 7 release marked complete (app released by user; metadata revision 4). Phase 6 virtual stub now in progress.
 - 2026-12-26: Phase 6 done — `virtual-tanmatsu-graceloader` `3a7c75a` (selective hh2027 hunks only). `make emu-run EMU_SECS=15` loads app and runs `nametag`; `make emu-test` with `USBBRIDGE` logs `usb_phy_select(1) failed, staying on debug console`, then `STATUS`/`EXIT` work cleanly. Also fixed `Makefile` `emu-test` to `timeout -k 2` (plain `timeout` hung when the emulator ignored SIGTERM). Dashboard 23/25; remaining: Phase 3.2/3.4.
+- 2026-12-26: Phase 3 done — 3.2 (`BASE_CTRL`/`UDEV_CTRL`/UEP*_MOD derived state, reset clearing) and 3.4 (DMA1 channel 7 reuse confirmed, no duplicate DMA). Host `usbfs_test` passes (28 checks, incl. FSUSBSetup sequence and DMA7 synchronous copy); `make verify` passes (`app.so` 82062 text); `make emu-run EMU_SECS=15` loads `ledmatrix.bin` (25248 bytes), `@@SR-READY@@`, `boot0` then `nametag` repeatedly, exits via `timeout -k 2` with no leftover emulator. Dashboard 25/25; all phases complete.

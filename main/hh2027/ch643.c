@@ -43,6 +43,12 @@
 #define USBFS_RX_LEN_OFF   8u
 #define USBFS_INT_EN_OFF   2u
 #define USBFS_BASE_CTRL_OFF 0u
+#define USBFS_UDEV_CTRL_OFF 1u
+#define USBFS_DEV_PU_EN    0x20u
+#define USBFS_INT_BUSY     0x08u
+#define USBFS_DMA_EN       0x01u
+#define USBFS_PD_DIS      0x80u
+#define USBFS_PORT_EN     0x01u
 #define USBFS_UIF_BUS_RST  0x01u
 #define USBFS_UIF_TRANSFER  0x02u
 #define USBFS_UIF_SUSPEND  0x04u
@@ -170,6 +176,10 @@ typedef struct {
     uint8_t  tx_buf[USBFS_EP_MAX][USBFS_EP_BUF_MAX];  // drained IN data per endpoint
     uint16_t tx_len[USBFS_EP_MAX];
     bool     tx_ready[USBFS_EP_MAX];
+    // Derived state from BASE_CTRL / UDEV_CTRL / UEP*_MOD writes.
+    bool     dev_pu_en, int_busy, dma_en;
+    bool     port_en, pd_dis;
+    bool     ep_rx_en[USBFS_EP_MAX], ep_tx_en[USBFS_EP_MAX];
 } usbfs_t;
 
 // Anything not modelled: a small write-then-read-back register file, so an
@@ -869,6 +879,34 @@ static void usbfs_write(uint32_t off, unsigned size, uint32_t value) {
         m.usbfs.intfg = 0;
         m.usbfs.intst = 0;
         m.usbfs.rx_len = 0;
+        // SIE reset drops pull-up / port / DMA and endpoint enables.
+        m.usbfs.dev_pu_en = m.usbfs.int_busy = m.usbfs.dma_en = false;
+        m.usbfs.port_en = m.usbfs.pd_dis = false;
+        for (unsigned ep = 0; ep < USBFS_EP_MAX; ep++) {
+            m.usbfs.ep_rx_en[ep] = m.usbfs.ep_tx_en[ep] = false;
+            m.usbfs.tx_ready[ep] = false;
+        }
+    } else if (off == USBFS_BASE_CTRL_OFF) {
+        m.usbfs.dev_pu_en = (value & USBFS_DEV_PU_EN) != 0;
+        m.usbfs.int_busy  = (value & USBFS_INT_BUSY) != 0;
+        m.usbfs.dma_en    = (value & USBFS_DMA_EN) != 0;
+    } else if (off == USBFS_UDEV_CTRL_OFF) {
+        m.usbfs.port_en = (value & USBFS_PORT_EN) != 0;
+        m.usbfs.pd_dis  = (value & USBFS_PD_DIS) != 0;
+    } else if (off >= 12u && off <= 15u && size == 1) {
+        // UEP*_MOD: high bit pair = first endpoint, low bit pair = second;
+        // offset 15 (UEP7) has only EP7, in the low bit pair.
+        if (off == 15u) {
+            m.usbfs.ep_rx_en[7] = (value & 0x08u) != 0;
+            m.usbfs.ep_tx_en[7] = (value & 0x04u) != 0;
+        } else {
+            unsigned first = (off == 12u) ? 1u : (off == 13u) ? 3u : 6u;
+            unsigned second = (off == 12u) ? 4u : (off == 13u) ? 2u : 5u;
+            m.usbfs.ep_rx_en[first] = (value & 0x80u) != 0;
+            m.usbfs.ep_tx_en[first] = (value & 0x40u) != 0;
+            m.usbfs.ep_rx_en[second] = (value & 0x08u) != 0;
+            m.usbfs.ep_tx_en[second] = (value & 0x04u) != 0;
+        }
     }
     word_put(m.usbfs.reg, off, size, value);
     // USBFS_SendEndpoint: TLEN then TX_CTRL=ACK drains the endpoint buffer.

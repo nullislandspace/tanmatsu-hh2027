@@ -30,9 +30,9 @@ int main(void) {
     CHECK(mmio_read(USBFS_BASE + USBFS_RX_LEN_OFF, 2) == 5, "RX_LEN == 5");
     CHECK((mmio_read(USBFS_BASE + USBFS_INT_FG_OFF, 2) & 0xFFu) == USBFS_UIF_TRANSFER,
           "INT_FG TRANSFER set");
-    CHECK(((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 2) >> 8) & 0xFu) == 2u,
+    CHECK((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 1) & 0xFu) == 2u,
           "INT_ST ep == 2");
-    CHECK(((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 2) & (1u << 14)) != 0),
+    CHECK((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 1) & (1u << 6)) != 0,
           "INT_ST TOG_OK set");
     CHECK(irq45_pending(), "IRQ 45 pended on TRANSFER");
 
@@ -57,7 +57,7 @@ int main(void) {
     CHECK(ch643_usbfs_take_tx(1, out, sizeof out) == 0, "take_tx EP1 empty after take");
     CHECK((mmio_read(USBFS_BASE + USBFS_INT_FG_OFF, 2) & 0xFFu) == USBFS_UIF_TRANSFER,
           "INT_FG TRANSFER set on drain");
-    CHECK(((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 2) >> 12) & 0x3u) == USBFS_TOKEN_IN,
+    CHECK(((mmio_read(USBFS_BASE + USBFS_INT_ST_OFF, 1) >> 4) & 0x3u) == USBFS_TOKEN_IN,
           "INT_ST token IN on drain");
 
     // Bus reset.
@@ -67,6 +67,46 @@ int main(void) {
     CHECK((mmio_read(USBFS_BASE + USBFS_INT_FG_OFF, 2) & USBFS_UIF_BUS_RST) != 0,
           "INT_FG BUS_RST set");
     CHECK(irq45_pending(), "IRQ 45 pended on bus reset");
+
+    // 3.2: FSUSBSetup sequence leaves expected derived state.
+    mmio_write(USBFS_BASE + USBFS_BASE_CTRL_OFF, 1, USBFS_RESET_SIE | USBFS_CLR_ALL);
+    mmio_write(USBFS_BASE + USBFS_BASE_CTRL_OFF, 1, 0);
+    CHECK(!m.usbfs.dev_pu_en && !m.usbfs.int_busy && !m.usbfs.dma_en,
+          "BASE_CTRL reset clears derived state");
+    CHECK(!m.usbfs.port_en && !m.usbfs.pd_dis, "reset clears UDEV_CTRL derived state");
+    // USBFS_InternalFinishSetup: EP1 TX, EP2 RX, EP DMA pointers.
+    mmio_write(USBFS_BASE + 12, 1, 0x40);  // UEP4_1_MOD = RB_UEP1_TX_EN
+    mmio_write(USBFS_BASE + 13, 1, 0x08);  // UEP2_3_MOD = RB_UEP2_RX_EN
+    mmio_write(USBFS_BASE + 0x10 + 0 * 4, 4, 0x20001000u);
+    mmio_write(USBFS_BASE + 0x10 + 1 * 4, 4, 0x20001100u);
+    mmio_write(USBFS_BASE + 0x10 + 2 * 4, 4, 0x20001200u);
+    mmio_write(USBFS_BASE + 0x10 + 3 * 4, 4, 0x20001300u);
+    mmio_write(USBFS_BASE + USBFS_INT_EN_OFF, 1,
+               USBFS_UIE_SUSPEND | USBFS_UIE_TRANSFER | USBFS_UIE_BUS_RST);
+    mmio_write(USBFS_BASE + USBFS_BASE_CTRL_OFF, 1,
+               USBFS_DEV_PU_EN | USBFS_INT_BUSY | USBFS_DMA_EN);
+    mmio_write(USBFS_BASE + USBFS_UDEV_CTRL_OFF, 1, USBFS_PD_DIS | USBFS_PORT_EN);
+    CHECK(m.usbfs.dev_pu_en && m.usbfs.int_busy && m.usbfs.dma_en,
+          "BASE_CTRL PU_EN/INT_BUSY/DMA_EN tracked");
+    CHECK(m.usbfs.port_en && m.usbfs.pd_dis, "UDEV_CTRL PORT_EN/PD_DIS tracked");
+    CHECK(m.usbfs.ep_tx_en[1] && !m.usbfs.ep_rx_en[1], "EP1 TX_EN tracked");
+    CHECK(m.usbfs.ep_rx_en[2] && !m.usbfs.ep_tx_en[2], "EP2 RX_EN tracked");
+    CHECK(usbfs_ep_buf(2) == ch643_ram() + 0x1200, "UEP2_DMA resolves to guest RAM");
+    CHECK(mmio_read(USBFS_BASE + USBFS_BASE_CTRL_OFF, 1) ==
+          (USBFS_DEV_PU_EN | USBFS_INT_BUSY | USBFS_DMA_EN), "BASE_CTRL read-back");
+    // Reset again: derived EP state cleared.
+    mmio_write(USBFS_BASE + USBFS_BASE_CTRL_OFF, 1, USBFS_RESET_SIE | USBFS_CLR_ALL);
+    CHECK(!m.usbfs.ep_tx_en[1] && !m.usbfs.ep_rx_en[2], "reset clears EP enables");
+
+    // 3.4: DMA1 channel 7 is the single model (CFGR EN copies, CNTR clears).
+    memcpy(ch643_ram() + 0x1000, "ABCD", 4);
+    mmio_write(DMA1_BASE + 0x80 + 0x00, 4, 0);            // CFGR
+    mmio_write(DMA1_BASE + 0x80 + 0x0c, 4, 0x20001000u); // MADDR (source)
+    mmio_write(DMA1_BASE + 0x80 + 0x08, 4, 0x20001100u); // PADDR (dest)
+    mmio_write(DMA1_BASE + 0x80 + 0x04, 4, 1);           // CNTR = 1 word
+    mmio_write(DMA1_BASE + 0x80 + 0x00, 4, 1);           // CFGR EN
+    CHECK(memcmp(ch643_ram() + 0x1100, "ABCD", 4) == 0, "DMA7 copies memory to memory");
+    CHECK(mmio_read(DMA1_BASE + 0x80 + 0x04, 4) == 0, "DMA7 CNTR cleared after copy");
 
     if (failures) { printf("%d failures\n", failures); return 1; }
     printf("all usbfs tests passed\n");
