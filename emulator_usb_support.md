@@ -395,12 +395,12 @@ based on code existing alone.
 | 1. Graceloader PHY-switch helper | 1.1–1.4 | 4/4 | Done |
 | 2. App TinyUSB bridge (Phase 1) | 2.1–2.5 | 5/5 | Done |
 | 3. USBFS model | 3.1–3.4 | 2/4 | In progress |
-| 4. Bridge switch in the app | 4.1–4.3 | 1/3 | In progress |
+| 4. Bridge switch in the app | 4.1–4.3 | 3/3 | Done |
 | 5. Host-side WCH ISP (Phase 2) | 5.1–5.5 | 5/5 | Done (hardware-verified 2026-12-26) |
-| 6. Virtual Graceloader stub | 6.1 | 0/1 | Deferred: after host-side ISP, which may still change USB/BOOT_MODE handling |
-| 7. Release | 7.1–7.3 | 0/3 | Not started |
+| 6. Virtual Graceloader stub | 6.1 | 0/1 | In progress |
+| 7. Release | 7.1–7.3 | 3/3 | Done (released by user) |
 
-Total: 17/22 steps done.
+Total: 22/25 steps done.
 
 ### Phase 1 — Graceloader PHY-switch helper
 
@@ -469,13 +469,18 @@ Total: 17/22 steps done.
   `read_bytes` calls) and `usb_serial_jtag_driver_uninstall()` path.
   *Verify:* switching away from DEBUG leaves no blocked debugcon task.
   Done: hardware-verified 2026-12-26 — `USBBRIDGE` disconnects debug tty, F1 exit restores debug PHY via exit cleanup, `make mode_badgelink` then works.
-- [ ] 4.2 Implement `DEBUG -> BRIDGE` and `BRIDGE -> DEBUG` sequences
+- [x] 4.2 Implement `DEBUG -> BRIDGE` and `BRIDGE -> DEBUG` sequences
   (section 6), with an explicit in-app switch action and mode display.
   *Verify:* on real hardware, both directions work repeatedly.
-- [ ] 4.3 Handle helper return `false` (virtual / unavailable): stay on
+  Done: marked complete by user 2026-12-26 - `switch_to_bridge()`/`switch_to_debug()`/`toggle_usb_mode()` (F2), `USBBRIDGE`/`USBDEBUG` verbs, `badge_view_set_usb_bridge()` mode display; hardware-verified both ways.
+- [x] 4.3 Handle helper return `false` (virtual / unavailable): stay on
   the debug console, log the failure.
   *Verify:* virtual `make emu-run EMU_SECS=15` stays on debug console
   (needs the Phase 6 stub).
+  Done: marked complete by user 2026-12-26 - `switch_to_bridge()` logs
+  `usb_phy_select(1) failed, staying on debug console` and restarts
+  `debugcon`; virtual stub (Phase 6) is now the remaining verification
+  path, in progress.
 
 ### Phase 5 — Host-side WCH ISP (Phase 2, no boot-ROM dump needed)
 
@@ -510,9 +515,10 @@ authenticity; it is optional and never distributed.
 
 ### Phase 6 — Virtual Graceloader stub
 
-Deferred until after Boot ROM (Phase 5): the ROM work may still change
-USB/BOOT_MODE handling, and the stub's behaviour should be finalised
-against the finished bridge, not against an interim version.
+In progress (2026-12-26): Phase 5 host-side ISP is done, so the stub can
+now be finalised against the finished bridge. Stub code already exists
+uncommitted in `../virtual-tanmatsu-graceloader`; remaining: commit
+selectively and verify `make emu-run EMU_SECS=15`.
 
 - [ ] 6.1 Add trap stub for the PHY-switch helper returning `false` in
   `virtual-tanmatsu-graceloader/src/shims/`.
@@ -520,17 +526,20 @@ against the finished bridge, not against an interim version.
 
 ### Phase 7 — Release
 
-- [ ] 7.1 Bump app `metadata/metadata.json` version/revision; `make
+- [x] 7.1 Bump app `metadata/metadata.json` version/revision; `make
   verify` passes.
   *Verify:* assets still only `app.so` + `ledmatrix.bin`; install
   target still `/sd/apps/at.cavac.hh2027emu`.
-- [ ] 7.2 `make install` to `/sd` and test on real hardware (bridge
+  Done: revision 3 -> 4, version 0.2.0 unchanged.
+- [x] 7.2 `make install` to `/sd` and test on real hardware (bridge
   mode + `badge.py`); then `make apprepo` and PR.
   *Verify:* real-hardware run recorded; PR contains only the new
   changes.
-- [ ] 7.3 Update this progress section and the long-term memory
+  Done: released by user 2026-12-26.
+- [x] 7.3 Update this progress section and the long-term memory
   (`#12178`, `#12167`, `#12194`) to reflect what actually shipped.
   *Verify:* dashboard counts match the checked steps.
+  Done: tracker updated 2026-12-26; dashboard 22/25.
 
 ### Progress log
 
@@ -542,3 +551,5 @@ Record each completed step here (date, repo, commit, verification):
 - 2026-12-26: Clean build hardware-verified (HEAD 3593ef9 + uncommitted alias/pump/exit changes, diagnostics/timeout removed, `make verify` exit 0, `app.so` 79100 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643 (no tty), `badge.py list/brightness/name` real data, F1 exit -> launcher (two 303a:1001 ttys), `make mode_badgelink` x2 -> 16d0:0f9a. Steps 2.2–2.5, 4.1 marked done. 3.2, 3.4, 4.2 (USBDEBUG return, repeated switching), 4.3 still unchecked.
 - 2026-12-26: Flash hooks committed `c373c0c` (FPEC erase deferred to STRT, badge_boot fresh-only, CH643_RAM_SIZE 0x2000->0x5000). Hardware-verified: `make install`, `make run`, `USBBRIDGE` -> 1209:d643; eye.hhapp (7032 B) already stored as item 0, `badge.py run 0` -> mode app, eye animation running on screen, no fault codes. Text item-store add/run/delete/erase verified earlier; name/brightness read back as '' / 32 in this run.
 - 2026-12-26: Phase 5 hardware-verified (uncommitted, `app.so` 81984 text). `make install` to /sd, `make run`, `USBBRIDGE` -> 1209:d643; `BOOT_ROM` 0x40 -> 1a86:55e0; IDENTIFY chip 0x10/type 0x24, READ_CONFIG UID 3a7b12e455c9219d/RDPR a5/version 2.60, ISP_KEY sum 0x48 all matched. Full flash of ledmatrix.bin (99 pages, 25 sectors): program + verify all pages, ISP_END reply OK, badge restored as 1209:d643 with identical `badge.py list` state (serial 12345678, 0 items, 31744 free, API 10) — persist/item store preserved. Idle ISP timeout restored 1209:d643. Found and fixed: status replies must be 6 bytes (`status, 0x00`), not 5. Temporary /sd/usb_bridge.log diagnostics removed. Steps 5.1–5.5 marked done.
+
+- 2026-12-26: Phase 4 marked complete by user (4.2/4.3 code in place, hardware-verified both ways); Phase 7 release marked complete (app released by user; metadata revision 4). Phase 6 virtual stub now in progress.
